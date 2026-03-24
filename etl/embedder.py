@@ -38,11 +38,14 @@ def _get_model():
     if _model is not None:
         return _model
     try:
+        import torch
         from FlagEmbedding import BGEM3FlagModel
         model_path = _resolve_model_path()
         logger.info("正在加载 embedding 模型 %s ...", model_path)
-        _model = BGEM3FlagModel(model_path, use_fp16=True)
-        logger.info("BAAI/bge-m3 加载成功")
+        use_cuda = torch.cuda.is_available()
+        device = "cuda" if use_cuda else "cpu"
+        _model = BGEM3FlagModel(model_path, use_fp16=use_cuda, device=device)
+        logger.info("BAAI/bge-m3 加载成功 (device=%s)", device)
         return _model
     except Exception as e:
         logger.warning("FlagEmbedding (BGEM3FlagModel) 不可用: %s", e)

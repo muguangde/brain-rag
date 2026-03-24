@@ -13,7 +13,8 @@ logger = logging.getLogger(__name__)
 def synthesize_with_llm(
     query: str,
     results: List[ChunkResult],
-    max_context_chars: int = 6000,
+    max_context_chars: int = 24000,
+    max_chars_per_source: int = 8000,
     trace_id: str = "",
 ) -> Tuple[str, float]:
     """
@@ -35,19 +36,39 @@ def synthesize_with_llm(
         return _fallback_synthesis(results), _calc_confidence(results)
 
     # 构建上下文：优先用 parent_content（父 chunk 完整上下文），否则用 content
+    # 每个来源单独限制长度，确保每个来源都能进入 context
     context_parts = []
     total_len = 0
     for i, r in enumerate(results, 1):
+        is_child = r.chunk_id != (r.chunk.parent_id or r.chunk_id)
         ctx = r.chunk.parent_content or r.content
+        if is_child and not r.chunk.parent_content:
+            logger.warning(
+                "rag_llm_source_no_parent_content trace_id=%s source=%d chunk_id=%s parent_id=%s "
+                "— 子chunk缺少parent_content，仅用子chunk内容",
+                trace_id, i, r.chunk_id[:8], (r.chunk.parent_id or "")[:8],
+            )
+        raw_len = len(ctx)
+        if len(ctx) > max_chars_per_source:
+            ctx = ctx[:max_chars_per_source] + "..."
         part = f"[来源{i}] {ctx}"
+        logger.info(
+            "rag_llm_source trace_id=%s source=%d chunk_id=%s parent_id=%s is_child=%s raw_len=%d used_len=%d total_so_far=%d",
+            trace_id, i, r.chunk_id[:8], (r.chunk.parent_id or "")[:8], is_child,
+            raw_len, len(ctx), total_len + len(part),
+        )
         if total_len + len(part) > max_context_chars:
-            part = part[: max_context_chars - total_len] + "..."
-            context_parts.append(part)
+            logger.warning("rag_llm_source_skipped trace_id=%s source=%d chunk_id=%s total_exceeded", trace_id, i, r.chunk_id[:8])
             break
         context_parts.append(part)
         total_len += len(part)
 
+    if not context_parts:
+        logger.warning("rag_llm_no_context trace_id=%s all sources exceeded max_context_chars", trace_id)
+        return _fallback_synthesis(results), _calc_confidence(results)
+
     context = "\n\n".join(context_parts)
+    logger.info("rag_llm_context_ready trace_id=%s sources=%d total_chars=%d", trace_id, len(context_parts), total_len)
     prompt = f"""你是一个企业知识库助手。请根据以下检索到的知识片段，回答用户问题。只使用片段中的信息，不要编造。若无法从片段中回答，请说明"未找到相关信息"。
 
 ## 检索到的知识片段

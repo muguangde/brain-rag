@@ -3,7 +3,6 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -40,12 +39,7 @@ def parse_to_markdown(file_path: str) -> str:
 
     if UNSTRUCTURED_AVAILABLE:
         elements = partition(filename=str(path))
-        parts = []
-        for el in elements:
-            if hasattr(el, "text"):
-                parts.append(str(el))
-            else:
-                parts.append(str(el))
+        parts = [str(el) for el in elements]
         return _clean_text("\n\n".join(parts))
 
     raise ValueError(f"Unsupported format: {ext}. Install 'unstructured' for PDF/Word/Excel.")

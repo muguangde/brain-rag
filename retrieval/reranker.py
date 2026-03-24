@@ -39,11 +39,14 @@ def _get_reranker():
     if _reranker is not None:
         return _reranker
     try:
+        import torch
         from FlagEmbedding import FlagReranker
         model_path = _resolve_reranker_path()
         logger.info("正在加载 reranker 模型 %s ...", model_path)
-        _reranker = FlagReranker(model_path, use_fp16=True)
-        logger.info("bge-reranker-v2-m3 加载成功")
+        use_cuda = torch.cuda.is_available()
+        device = "cuda" if use_cuda else "cpu"
+        _reranker = FlagReranker(model_path, use_fp16=use_cuda, device=device)
+        logger.info("bge-reranker-v2-m3 加载成功 (device=%s)", device)
         return _reranker
     except Exception as e:
         logger.warning("FlagReranker 不可用: %s", e)

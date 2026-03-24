@@ -52,11 +52,7 @@ def run_etl_pipeline(
         return 0
 
     texts_to_embed: List[str] = []
-    parent_texts: List[str] = []
-    child_texts_per_parent: List[List[str]] = []
     for parent_text, children in parent_child_pairs:
-        parent_texts.append(parent_text)
-        child_texts_per_parent.append(children)
         texts_to_embed.append(parent_text)
         texts_to_embed.extend(children)
 
@@ -65,23 +61,21 @@ def run_etl_pipeline(
     dense_vectors = enc["dense_vecs"]
     lexical_weights = enc["lexical_weights"]
 
-    vec_idx = 0
-    now = int(time.time())
-    count = 0
-
-    for i, (parent_text, children) in enumerate(parent_child_pairs):
-        parent_id = Chunk.make_id()
-        parent_dense = dense_vectors[vec_idx]
-        parent_sparse = sparse_to_milvus_format(lexical_weights[vec_idx])
-        vec_idx += 1
-
-        parent_entity = {
-            "chunk_id": parent_id,
+    def _make_entity(
+        chunk_id: str,
+        parent_id: str,
+        content: str,
+        parent_content: str,
+        dense_vector,
+        sparse_vector,
+    ) -> dict:
+        return {
+            "chunk_id": chunk_id,
             "parent_id": parent_id,
-            "content": parent_text[:65535],
-            "parent_content": parent_text[:65535],
-            "dense_vector": parent_dense,
-            "sparse_vector": parent_sparse,
+            "content": content[:65535],
+            "parent_content": parent_content[:65535],
+            "dense_vector": dense_vector,
+            "sparse_vector": sparse_vector,
             "dept_id": dept_id,
             "access_tags": access_tags,
             "visit_count": 0,
@@ -93,32 +87,27 @@ def run_etl_pipeline(
             "source_type": source_type,
             "doc_source": doc_name,
         }
+
+    vec_idx = 0
+    now = int(time.time())
+    count = 0
+
+    for parent_text, children in parent_child_pairs:
+        parent_id = Chunk.make_id()
+        parent_entity = _make_entity(
+            parent_id, parent_id, parent_text, parent_text,
+            dense_vectors[vec_idx], sparse_to_milvus_format(lexical_weights[vec_idx]),
+        )
+        vec_idx += 1
         collection.insert([parent_entity], partition_name="warm")
         count += 1
 
         for child_text in children:
-            child_dense = dense_vectors[vec_idx]
-            child_sparse = sparse_to_milvus_format(lexical_weights[vec_idx])
+            child_entity = _make_entity(
+                Chunk.make_id(), parent_id, child_text, parent_text,
+                dense_vectors[vec_idx], sparse_to_milvus_format(lexical_weights[vec_idx]),
+            )
             vec_idx += 1
-            child_id = Chunk.make_id()
-            child_entity = {
-                "chunk_id": child_id,
-                "parent_id": parent_id,
-                "content": child_text[:65535],
-                "parent_content": parent_text[:65535],
-                "dense_vector": child_dense,
-                "sparse_vector": child_sparse,
-                "dept_id": dept_id,
-                "access_tags": access_tags,
-                "visit_count": 0,
-                "like_count": 0,
-                "dislike_count": 0,
-                "vitality_score": 0.5,
-                "created_at": now,
-                "last_active_ts": now,
-                "source_type": source_type,
-                "doc_source": doc_name,
-            }
             collection.insert([child_entity], partition_name="warm")
             count += 1
 

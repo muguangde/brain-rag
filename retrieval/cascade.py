@@ -159,7 +159,7 @@ def _cascade_search_milvus(
             trace_id, len(all_results), top_score, hit,
         )
         if all_results and hit:
-            return all_results
+            return all_results[:top_k]
     except Exception as e:
         logger.debug("Warm hybrid search: %s", e)
 

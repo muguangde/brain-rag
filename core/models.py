@@ -55,6 +55,8 @@ class Chunk:
             "partition": self.partition.value,
             "last_active_ts": self.last_active_ts,
             "created_at": self.created_at,
+            "source_type": self.source_type,
+            "doc_source": self.doc_source,
         }
 
     @staticmethod

@@ -238,7 +238,8 @@ def orchestrate_query(
 
     partition_counts = {"hot": 0, "warm": 0, "cold": 0}
     for r in results:
-        partition_counts[r.partition] = partition_counts.get(r.partition, 0) + 1
+        if r.partition in partition_counts:
+            partition_counts[r.partition] += 1
     if TRACE_AVAILABLE:
         log_retrieval(
             trace_id,
@@ -266,13 +267,41 @@ def orchestrate_query(
     else:
         results = results[:synthesis_top_k]
 
-    # 4.1 按 parent_id 去重：同 parent 只保留最高分
+    # 4.1 按 parent_id 去重：同 parent 只保留一条，优先保留父 chunk 自身（chunk_id==parent_id），
+    # 父 chunk 不在结果中时才用分数最高的子 chunk（并继承父 chunk 的最高 rerank 分）
+    logger.info(
+        "rag_pre_dedup trace_id=%s chunks=%s",
+        trace_id,
+        [(r.chunk_id[:8], (r.chunk.parent_id or "")[:8], round(r.score, 4)) for r in results],
+    )
     seen_parent: Dict[str, ChunkResult] = {}
     for r in results:
         pid = r.chunk.parent_id or r.chunk_id
-        if pid not in seen_parent or r.score > seen_parent[pid].score:
+        if pid not in seen_parent:
             seen_parent[pid] = r
+        else:
+            prev = seen_parent[pid]
+            # 优先保留父 chunk 自身（chunk_id == parent_id）
+            r_is_parent = (r.chunk_id == pid)
+            prev_is_parent = (prev.chunk_id == pid)
+            if r_is_parent and not prev_is_parent:
+                # 切换为父 chunk，但继承子 chunk 的最高 rerank 分
+                r.score = max(r.score, prev.score)
+                seen_parent[pid] = r
+            elif not r_is_parent and not prev_is_parent:
+                # 两个都是子 chunk，保留分数高的
+                if r.score > prev.score:
+                    seen_parent[pid] = r
+            # prev 是父 chunk 时保留 prev，但更新 score 为更高值
+            elif prev_is_parent and not r_is_parent:
+                prev.score = max(prev.score, r.score)
+
     dedup_results = sorted(seen_parent.values(), key=lambda x: x.score, reverse=True)[:synthesis_top_k]
+    logger.info(
+        "rag_post_dedup trace_id=%s chunks=%s",
+        trace_id,
+        [(r.chunk_id[:8], (r.chunk.parent_id or "")[:8], round(r.score, 4)) for r in dedup_results],
+    )
     if len(dedup_results) < len(results):
         logger.info(
             "rag_dedup_by_parent trace_id=%s before=%d after=%d",
@@ -280,12 +309,18 @@ def orchestrate_query(
         )
     results = dedup_results
 
-    # 5. 记录访问（同 parent 只记一次）
+    # 5. 记录访问（同 parent 只记一次，异步执行不阻塞主链路）
     try:
+        import threading
         from evolve.realtime_updater import record_visit
-        for r in results:
-            pid = r.chunk.parent_id or r.chunk_id
-            record_visit(collection, pid)
+        parent_ids = list({r.chunk.parent_id or r.chunk_id for r in results})
+        def _async_record():
+            for pid in parent_ids:
+                try:
+                    record_visit(collection, pid)
+                except Exception as _e:
+                    logger.debug("record_visit async: %s", _e)
+        threading.Thread(target=_async_record, daemon=True).start()
     except Exception as e:
         logger.debug("record_visit: %s", e)
 
