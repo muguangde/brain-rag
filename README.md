@@ -10,10 +10,10 @@
 
 | 层次 | 组件 |
 |------|------|
-| 向量数据库 | Milvus 2.4+（Docker Standalone） |
+| 向量数据库 | Milvus 2.4+（远程共享实例，无需本地 Docker） |
 | Embedding | BAAI/bge-m3（稠密 + 稀疏双向量） |
 | Reranker | BAAI/bge-reranker-v2-m3 |
-| LLM | 阿里云千问（qwen-plus / qwen-max） |
+| LLM | 阿里云千问（qwen-plus / qwen-max / qwen-turbo） |
 | PDF 解析 | MinerU（预处理）+ unstructured |
 | 文本分块 | LangChain RecursiveCharacterTextSplitter（parent 1200 / child 400） |
 | API | FastAPI + Uvicorn |
@@ -53,7 +53,8 @@ cp .env.example .env
 主要配置项：
 
 ```ini
-MILVUS_HOST=localhost
+# Milvus 远程共享实例（团队公用，无需本地 Docker）
+MILVUS_HOST=121.43.142.46
 MILVUS_PORT=19530
 MILVUS_COLLECTION=brain_rag_test
 MILVUS_USER=root
@@ -63,28 +64,29 @@ DASHSCOPE_API_KEY=sk-xxx
 QWEN_MODEL=qwen-plus
 ```
 
-### 4. 启动 Milvus（Docker）
+> **Milvus 说明**：项目使用远程共享 Milvus 实例（`121.43.142.46:19530`），**本地无需安装 Docker 或启动任何容器**，直接配置 `.env` 即可连接。
 
-```bash
-cd /path/to/milvus
-docker compose up -d
-# 确认启动
-docker ps
-```
-
-### 5. 初始化 Milvus Collection
+### 4. 初始化 Milvus Collection
 
 ```bash
 python -m scripts.init_milvus
 ```
 
-### 6. 启动后端 API
+### 5. 启动后端 API
+
+> **首次启动说明**：BGE-M3 和 BGE-Reranker 模型（共约 4GB）会在**服务启动时自动触发下载**，下载完成后缓存于 `models/` 目录。下载来源取决于网络环境，见下方「模型下载」章节。
 
 ```bash
+# 生产/调试模式（模型只加载一次，推荐）
+uvicorn api.main:app --host 0.0.0.0 --port 8000
+
+# 开发模式（文件变更自动重载，模型会随 worker 重启而重新加载）
 uvicorn api.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-### 7. 启动前端
+> **Windows 注意**：若 `localhost:8000` 被其他进程（如 Cursor IDE）占用，改用其他端口如 `--port 8001`，并同步修改 `frontend/vite.config.ts` 中的 proxy target。
+
+### 6. 启动前端
 
 ```bash
 cd frontend
@@ -93,6 +95,59 @@ npm run dev
 ```
 
 访问 http://localhost:3000
+
+---
+
+## 模型下载
+
+BGE-M3（Embedding）和 BGE-Reranker-v2-M3（精排）模型在**服务首次启动时自动下载**，缓存于项目根目录的 `models/` 下（不提交 git）。
+
+若自动下载失败，可手动执行以下命令：
+
+### 国内网络（使用 hf-mirror.com 镜像，关闭梯子）
+
+```bash
+# Linux / macOS
+export HF_ENDPOINT=https://hf-mirror.com
+export HF_HOME=./models
+python -c "from huggingface_hub import snapshot_download; snapshot_download('BAAI/bge-m3')"
+python -c "from huggingface_hub import snapshot_download; snapshot_download('BAAI/bge-reranker-v2-m3')"
+
+# Windows PowerShell
+$env:HF_ENDPOINT = "https://hf-mirror.com"
+$env:HF_HOME = ".\models"
+python -c "from huggingface_hub import snapshot_download; snapshot_download('BAAI/bge-m3')"
+python -c "from huggingface_hub import snapshot_download; snapshot_download('BAAI/bge-reranker-v2-m3')"
+```
+
+### 海外网络（直连 HuggingFace 官方，开启梯子）
+
+```bash
+# Linux / macOS
+export HF_HOME=./models
+python -c "from huggingface_hub import snapshot_download; snapshot_download('BAAI/bge-m3')"
+python -c "from huggingface_hub import snapshot_download; snapshot_download('BAAI/bge-reranker-v2-m3')"
+
+# Windows PowerShell
+$env:HF_HOME = ".\models"
+Remove-Item Env:HF_ENDPOINT -ErrorAction SilentlyContinue
+python -c "from huggingface_hub import snapshot_download; snapshot_download('BAAI/bge-m3')"
+python -c "from huggingface_hub import snapshot_download; snapshot_download('BAAI/bge-reranker-v2-m3')"
+```
+
+> 下载支持断点续传，中断后重新执行同一命令即可继续。完整下载约需 BGE-M3（2.3GB）+ BGE-Reranker（1.1GB）。
+
+---
+
+## 跨平台兼容说明
+
+| 问题 | 原因 | 解决方案 |
+|------|------|----------|
+| Windows 上 HuggingFace 缓存无法使用符号链接 | Windows 默认不支持 symlink | 开启「开发者模式」或以管理员运行 Python；或设置 `HF_HUB_DISABLE_SYMLINKS_WARNING=1` 忽略警告（不影响功能） |
+| `FlagEmbedding` 报 `is_torch_fx_available` 错误 | transformers 4.52+ 移除了该方法 | 项目 `core/compat.py` 已自动打补丁，无需手动处理 |
+| PyTorch 无法使用 GPU（`cuda.is_available()=False`） | 安装的是 CPU 版 torch | 重装 CUDA 版：`pip uninstall torch -y && pip install torch --index-url https://download.pytorch.org/whl/cu124` |
+| macOS ARM（M 系列芯片）模型加载慢 | FlagEmbedding 的 `use_fp16=True` 在 MPS 上有兼容问题 | 项目已根据设备自动选择 `device`，M 系列会使用 `mps` 或 `cpu` |
+| Windows PowerShell 不支持 `&&` 连接命令 | PowerShell 语法差异 | 用 `;` 替代 `&&`，或分行执行 |
 
 ---
 
@@ -239,9 +294,30 @@ python scheduler.py
 
 ---
 
-## Windows 本地部署说明
+## 各平台部署说明
 
-1. 安装 [Docker Desktop](https://www.docker.com/products/docker-desktop/)，启用 WSL2 后端
-2. 拉取 Milvus Docker Compose 配置并启动
-3. 安装 Python 3.10+，按上述步骤配置 `.env` 并安装依赖
-4. 模型文件（`models/`）体积较大（约 9GB），建议通过工具单独同步，不走 git
+### Windows
+
+- 无需安装 Docker，Milvus 使用远程共享实例
+- 使用 PowerShell 或 CMD，命令中用 `;` 代替 `&&`
+- 若 `localhost:8000` 被占用（如 Cursor 占用），改为 `--port 8001`
+- 模型文件（`models/`）体积约 4GB，不提交 git，首次需下载
+
+### macOS
+
+- 无需安装 Docker
+- M 系列芯片（Apple Silicon）：`pip install torch` 即可使用 MPS 加速，无需 CUDA
+- Intel Mac：行为与 Linux 一致
+
+### Linux（服务器部署）
+
+- 无需 Docker（Milvus 使用远程实例）
+- 有 NVIDIA GPU 时安装 CUDA 版 torch 可显著加速推理：
+  ```bash
+  pip uninstall torch -y
+  pip install torch --index-url https://download.pytorch.org/whl/cu124
+  ```
+- 配置 crontab 运行 Brain-Pulse 定时任务：
+  ```bash
+  0 2 * * * cd /path/to/brain-rag && .venv/bin/python scheduler.py
+  ```
