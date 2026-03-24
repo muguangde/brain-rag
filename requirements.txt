@@ -1,0 +1,21 @@
+# Backend
+fastapi>=0.104.0
+uvicorn>=0.24.0
+python-multipart>=0.0.6
+pymilvus>=2.4.0
+unstructured>=0.10.0
+langchain-text-splitters>=0.0.1
+transformers>=4.40,<5.0
+FlagEmbedding>=1.2.0
+python-docx>=0.8.11
+matplotlib>=3.7.0
+numpy>=1.24.0
+structlog>=23.0.0
+python-dotenv>=1.0.0
+openai>=1.0.0
+
+# CrewAI Agent 编排（可选，USE_CREWAI=1 时启用）
+crewai>=0.80.0
+
+# 开发/测试
+pytest>=7.0.0
