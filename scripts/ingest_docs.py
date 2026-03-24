@@ -1,15 +1,18 @@
 """
-入库脚本：将 mock_docs/output/result 中的 md 文档通过 ETL 流水线写入 Milvus。
+入库脚本：将 data/output/ 中的文档通过 ETL 流水线写入 Milvus。
 已存在的文档（根据 doc_source 字段判断）自动跳过，不重复入库。
+
+支持格式：.md  .txt  .pdf  .docx
+
 用法：
-  python -m scripts.ingest_mock_docs                    # 默认入库 mock_docs/output/result/*.md
-  python -m scripts.ingest_mock_docs --dir some/path    # 指定文档目录
-  python -m scripts.ingest_mock_docs --dept finance     # 指定部门
-  python -m scripts.ingest_mock_docs --force            # 强制重新入库（忽略去重）
+  python -m scripts.ingest_docs                        # 默认入库 data/output/ 下所有支持格式文件
+  python -m scripts.ingest_docs --dir some/path        # 指定文档目录
+  python -m scripts.ingest_docs --dept research        # 指定部门
+  python -m scripts.ingest_docs --tags research,public # 指定访问标签
+  python -m scripts.ingest_docs --force                # 强制重新入库（忽略去重）
 """
 import argparse
 import logging
-import os
 import sys
 from pathlib import Path
 
@@ -17,6 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
+
+SUPPORTED_FORMATS = {".md", ".txt", ".docx", ".pdf"}
 
 
 def get_ingested_doc_sources(col) -> set:
@@ -36,9 +41,16 @@ def get_ingested_doc_sources(col) -> set:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="入库 md 文档到 Milvus（稠密+稀疏双向量，自动去重）")
-    parser.add_argument("--dir", "-d", default="mock_docs/output/result",
-                        help="文档目录，默认 mock_docs/output/result")
+    parser = argparse.ArgumentParser(
+        description="入库文档到 Milvus（稠密+稀疏双向量，自动去重）\n"
+                    f"支持格式：{' '.join(sorted(SUPPORTED_FORMATS))}",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "--dir", "-d",
+        default="data/output",
+        help="文档目录，默认 data/output",
+    )
     parser.add_argument("--dept", default="default", help="部门 ID")
     parser.add_argument("--tags", default="public", help="访问标签，逗号分隔")
     parser.add_argument("--collection", default=None, help="Milvus collection 名称（默认从 .env 读取）")
@@ -49,6 +61,7 @@ def main():
     doc_dir = root / args.dir
     if not doc_dir.exists():
         logger.error("目录不存在: %s", doc_dir)
+        logger.error("请将文档放入 data/output/ 目录，或通过 --dir 指定其他路径")
         sys.exit(1)
 
     from store.milvus_store import MilvusCollection
@@ -58,11 +71,13 @@ def main():
 
     from etl.pipeline import run_etl_pipeline
 
-    supported = {".md", ".txt", ".docx", ".pdf"}
-    files = sorted(f for f in doc_dir.iterdir() if f.suffix.lower() in supported)
+    files = sorted(f for f in doc_dir.iterdir() if f.suffix.lower() in SUPPORTED_FORMATS)
     if not files:
-        logger.warning("目录 %s 下没有找到可入库文件", doc_dir)
-        sys.exit(0) 
+        logger.warning(
+            "目录 %s 下没有找到可入库文件（支持格式：%s）",
+            doc_dir, " ".join(sorted(SUPPORTED_FORMATS)),
+        )
+        sys.exit(0)
 
     # 查询已入库文档，用于去重
     ingested = set() if args.force else get_ingested_doc_sources(col)

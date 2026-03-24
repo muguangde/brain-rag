@@ -84,6 +84,8 @@ uploads/
 # --- 文档解析中间产物 ---
 mock_docs/md
 mock_docs/output
+data/output/*
+!data/output/.gitkeep
 assets/
 
 # --- OS ---

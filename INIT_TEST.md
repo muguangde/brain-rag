@@ -137,26 +137,37 @@ python -m scripts.init_milvus --collection my_collection
 
 ### 4.1 准备文档
 
-将经 MinerU 处理后的 Markdown 文件放入：
+将待入库文档放入：
 
 ```
-mock_docs/output/result/
+data/output/
 ```
+
+**支持的格式：**
+
+| 格式 | 说明 |
+|------|------|
+| `.md` | Markdown（推荐，MinerU 输出格式，解析质量最佳） |
+| `.txt` | 纯文本 |
+| `.pdf` | PDF（通过 unstructured 解析） |
+| `.docx` | Word 文档（通过 unstructured 解析） |
+
+> 对于 PDF / Word 等复杂格式，建议先用 MinerU 转为 `.md` 再入库，效果更好。
 
 ### 4.2 执行批量入库
 
 ```bash
-# 入库 mock_docs/output/result/ 下所有文件（自动去重跳过已入库）
-python -m scripts.ingest_mock_docs
+# 入库 data/output/ 下所有支持格式文件（自动去重跳过已入库）
+python -m scripts.ingest_docs
 
-# 指定目录
-python -m scripts.ingest_mock_docs --dir /path/to/your/docs
+# 指定其他目录
+python -m scripts.ingest_docs --dir /path/to/your/docs
 
 # 指定部门和标签
-python -m scripts.ingest_mock_docs --dept research --tags research,public
+python -m scripts.ingest_docs --dept research --tags research,public
 
 # 强制重新入库（忽略去重）
-python -m scripts.ingest_mock_docs --force
+python -m scripts.ingest_docs --force
 ```
 
 ### 4.3 验证入库结果
@@ -296,7 +307,7 @@ npm run dev
 | 3 | 配置 `.env`（Milvus 地址 + API Key） | **无需本地 Docker**，使用远程 Milvus |
 | 4 | `python -m scripts.init_milvus` | 初始化 Collection |
 | 5 | `uvicorn api.main:app --host 0.0.0.0 --port 8000` | 启动后端（首次会自动下载模型） |
-| 6 | `python -m scripts.ingest_mock_docs` | 入库文档（后端运行中执行） |
+| 6 | `python -m scripts.ingest_docs` | 入库文档，需先放入 `data/output/` |
 | 7 | `cd frontend && npm install && npm run dev` | 启动前端 |
 | 8 | 浏览器访问 `http://localhost:3000` | 测试问答 |
 
@@ -342,7 +353,7 @@ python scheduler.py
 
 ### Q3: 检索结果为空
 
-- 确认已执行入库脚本且有数据：`python -m scripts.ingest_mock_docs`
+- 确认已将文档放入 `data/output/` 并执行入库：`python -m scripts.ingest_docs`
 - 检查 `MILVUS_COLLECTION` 是否与 `init_milvus` 时一致
 - 确认 bge-m3 模型已加载（日志中看到 `BAAI/bge-m3 加载成功`）
 

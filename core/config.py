@@ -49,6 +49,6 @@ except Exception:
 
 MILVUS_HOST: str = os.environ.get("MILVUS_HOST", "localhost")
 MILVUS_PORT: int = int(os.environ.get("MILVUS_PORT", "19530"))
-MILVUS_COLLECTION: str = os.environ.get("MILVUS_COLLECTION", "brain_rag")
+MILVUS_COLLECTION: str = os.environ.get("MILVUS_COLLECTION", "brain_rag_test")
 MILVUS_USER: str = os.environ.get("MILVUS_USER", "")
 MILVUS_PASSWORD: str = os.environ.get("MILVUS_PASSWORD", "")

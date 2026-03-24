@@ -159,32 +159,39 @@ python -c "from huggingface_hub import snapshot_download; snapshot_download('BAA
 原始文档（PDF/Word）
     │
     ▼
-[MinerU 预处理]          # 将 PDF 转换为结构化 Markdown
+[MinerU 预处理]     # 将 PDF 转换为结构化 Markdown
     │
     ▼
-mock_docs/output/result/  # 存放处理后的 .md 文件
+data/output/        # 将文档放入此目录
     │
     ▼
-[入库流水线]             # ETL：解析 -> 分块 -> 向量化 -> 写入 Milvus
+[入库流水线]        # ETL：解析 -> 分块 -> 向量化 -> 写入 Milvus
 ```
+
+### 支持的文件格式
+
+| 格式 | 说明 |
+|------|------|
+| `.md` | Markdown（推荐，MinerU 输出格式，解析质量最佳） |
+| `.txt` | 纯文本 |
+| `.pdf` | PDF（通过 unstructured 解析，复杂版式建议先过 MinerU） |
+| `.docx` | Word 文档（通过 unstructured 解析） |
 
 ### 批量入库（目录）
 
 ```bash
-# 入库 mock_docs/output/result/ 下所有文件（自动跳过已入库）
-python -m scripts.ingest_mock_docs
+# 入库 data/output/ 下所有支持格式的文件（自动跳过已入库）
+python -m scripts.ingest_docs
 
-# 指定目录
-python -m scripts.ingest_mock_docs --dir /path/to/your/docs
+# 指定其他目录
+python -m scripts.ingest_docs --dir /path/to/your/docs
 
 # 指定部门和访问标签
-python -m scripts.ingest_mock_docs --dir /path/to/docs --dept research --tags research,public
+python -m scripts.ingest_docs --dept research --tags research,public
 
 # 强制重新入库（忽略去重）
-python -m scripts.ingest_mock_docs --force
+python -m scripts.ingest_docs --force
 ```
-
-支持格式：`.md` `.txt` `.pdf` `.docx`
 
 ### 单文件入库
 
@@ -241,10 +248,10 @@ brain-rag/
 ├── frontend/               # React 前端（问答 + 管理面板）
 ├── scripts/                # 工具脚本
 │   ├── init_milvus.py      # 初始化 Collection
-│   ├── ingest_mock_docs.py # 批量入库脚本
+│   ├── ingest_docs.py      # 批量入库脚本（支持 .md .txt .pdf .docx）
 │   └── check_llm.py        # LLM 连通性测试
-├── mock_docs/
-│   └── output/result/      # MinerU 处理后的 Markdown 文件（入库来源）
+├── data/
+│   └── output/             # 待入库文档（.md/.txt/.pdf/.docx，不提交 git）
 ├── models/                 # 本地模型缓存（bge-m3 / bge-reranker，不提交 git）
 ├── logs/                   # 运行日志（不提交 git）
 ├── scheduler.py            # Brain-Pulse 定时调度

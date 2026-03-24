@@ -1,6 +1,6 @@
 """
 纯建表脚本：创建 Milvus collection（含 dense + sparse 双向量索引）。
-不写入任何数据，入库操作由 ingest_mock_docs.py 负责。
+不写入任何数据，入库操作由 ingest_docs.py 负责。
 用法：
   python -m scripts.init_milvus                     # 默认建表 brain_rag_test
   python -m scripts.init_milvus --collection xxx    # 指定名称
