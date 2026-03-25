@@ -2,8 +2,9 @@
 
 分块策略：
 - 分隔符优先级：Markdown 标题 > 空行 > 换行 > 中英文句末标点 > 空格 > 字符
-- length_function 使用 token 估算：中文字符按 1.5 倍计，其余按 0.3 倍计（约每词 3 字符）
-  BGE-M3 最大输入 8192 token，parent_size=800/child_size=200（token 估算值）较为安全
+- length_function 使用 token 估算：中文字符约 1 token/字，英文约每 4 字符 1 token
+  BGE-M3 最大输入 8192 token，parent_size=1200/child_size=400（token 估算值）较为安全
+  与 etl/pipeline.py 的 run_etl_pipeline 默认参数保持一致
 """
 from typing import List, Tuple
 
@@ -32,7 +33,7 @@ _SEPARATORS = [
 
 def _token_len(text: str) -> int:
     """
-    估算 token 数（无需加载 tokenizer，速度快）。
+    估算 token 数。
     中文字符约 1 token/字，英文约每 4 字符 1 token。
     公式：cn * 1.0 + non_cn * 0.25，向上取整加 10% 安全余量。
     """
@@ -43,12 +44,12 @@ def _token_len(text: str) -> int:
 
 def split_by_semantic(
     text: str,
-    chunk_size: int = 800,
-    chunk_overlap: int = 80,
+    chunk_size: int = 1200,
+    chunk_overlap: int = 100,
 ) -> List[str]:
     """
     Split text into semantic chunks (single-layer, backward compatible).
-    chunk_size 单位为估算 token 数（默认 800，对应约 700 中文字或 3200 英文字符）。
+    chunk_size 单位为估算 token 数（默认 1200，对应约 1100 中文字或 4800 英文字符）。
     """
     return _split_text(text, chunk_size, chunk_overlap)
 
@@ -68,19 +69,19 @@ def _split_text(text: str, size: int, overlap: int) -> List[str]:
 
 def split_parent_child(
     text: str,
-    parent_size: int = 800,
-    parent_overlap: int = 80,
-    child_size: int = 200,
-    child_overlap: int = 20,
+    parent_size: int = 1200,
+    parent_overlap: int = 100,
+    child_size: int = 400,
+    child_overlap: int = 50,
 ) -> List[Tuple[str, List[str]]]:
     """
     两层分割：先得 parent chunks（文档/章节），再对每个 parent 细分为 child chunks。
     返回 [(parent_text, [child1, child2, ...]), ...]
     检索用 child，汇总时用 parent 喂给 LLM。
 
-    size 单位为估算 token 数（_token_len 函数计算）：
-      parent_size=800  ≈ 700 中文字 / 3200 英文字符
-      child_size=200   ≈ 180 中文字 / 800 英文字符
+    size 单位为估算 token 数（_token_len 函数计算），与 etl/pipeline.py 默认参数对齐：
+      parent_size=1200  ≈ 1100 中文字 / 4800 英文字符
+      child_size=400    ≈ 360 中文字 / 1600 英文字符
     """
     if not text.strip():
         return []
