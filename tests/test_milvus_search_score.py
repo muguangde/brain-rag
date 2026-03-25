@@ -15,11 +15,6 @@ try:
     setup_hf_env()
 except Exception:
     pass
-try:
-    from core.compat import patch_transformers_for_flagembedding
-    patch_transformers_for_flagembedding()
-except Exception:
-    pass
 
 
 def main():
@@ -75,31 +70,8 @@ def main():
         limit=10, partition_names=["hot", "warm"])
     search_result.SearchResult._parse_search_result_data = _orig_parse
 
-    # 2. 加载 patch 后再搜
-    print("\n" + "=" * 60)
-    print("--- 加载 distances 回退 patch 后重搜 ---")
-    print("=" * 60)
-    from core.compat import patch_milvus_search_scores
-    patch_milvus_search_scores()
-
-    res2 = col._col.search(
-        data=[query_vec],
-        anns_field="dense_vector",
-        param={"metric_type": "IP", "params": {"ef": 128}},
-        limit=10,
-        partition_names=["hot", "warm"],
-    )
-    for i, hits in enumerate(res2):
-        print(f"\n[nq={i}] hits={len(hits)}")
-        for j, h in enumerate(hits[:5]):
-            cid = str(h.id)[:20] + "..." if len(str(h.id)) > 20 else h.id
-            print(f"  [{j}] id={cid} score={h.score} distance={h.distance}")
-        if len(hits) > 5:
-            print(f"  ... 共 {len(hits)} 条")
-
     print("\n--- 结论 ---")
-    print("若 res.scores 全 0 且 res.distances 为空，则 Milvus 服务端未返回真实分数。")
-    print("当前前端正确显示依赖 Reranker 覆盖 r.score。")
+    print("当前项目不再依赖 compat patch，请以原始 pymilvus 返回值为准。")
 
 
 if __name__ == "__main__":

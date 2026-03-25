@@ -382,9 +382,6 @@ python scheduler.py
 
 ### Q8: FlagEmbedding 报 is_torch_fx_available 导入错误
 
-- 项目已内置 `core/compat.py` 补丁，启动时自动应用，无需手动处理
-- 若仍失败：`pip install "transformers>=4.40,<4.52" && pip install FlagEmbedding`
-
 ### Q9: GPU 未被使用（推理很慢）
 
 - 验证：`python -c "import torch; print(torch.cuda.is_available())"`

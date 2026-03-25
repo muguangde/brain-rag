@@ -29,6 +29,7 @@ def brain_pulse_nightly_task(
 
     all_chunks: List[Chunk] = collection.all_chunks()
 
+    # 第一阶段：批量重算 vitality_score，全部 upsert 完再统一 flush
     for chunk in all_chunks:
         new_score = compute_vitality(
             visit_count=chunk.visit_count,
@@ -41,12 +42,15 @@ def brain_pulse_nightly_task(
             chunk_id=chunk.chunk_id,
             partition=chunk.partition.value,
             vitality_score=new_score,
+            auto_flush=False,   # 批量场景不每条 flush
         )
         chunk.vitality_score = new_score
         report.score_updated += 1
 
-    all_chunks = collection.all_chunks()
+    # vitality 更新完后统一 flush，再进行分区迁移决策
+    collection.flush()
 
+    # 第二阶段：用内存中已更新的分值做迁移决策，省去二次全量拉取
     hot_chunks = [c for c in all_chunks if c.partition == Partition.HOT]
     non_hot = [c for c in all_chunks if c.partition != Partition.HOT]
 
@@ -58,7 +62,7 @@ def brain_pulse_nightly_task(
 
     promoted_ids: set = set()
     for chunk in to_promote:
-        collection.migrate(chunk, Partition.HOT.value)
+        collection.migrate(chunk, Partition.HOT.value, auto_flush=False)
         promoted_ids.add(chunk.chunk_id)
         report.promoted += 1
         logger.debug("Promoted %s (score=%.4f) → hot", chunk.chunk_id[:8], chunk.vitality_score)
@@ -68,14 +72,15 @@ def brain_pulse_nightly_task(
 
     for chunk in to_demote:
         if chunk.vitality_score < config.cold_cutoff:
-            collection.migrate(chunk, Partition.COLD.value)
+            collection.migrate(chunk, Partition.COLD.value, auto_flush=False)
             report.demoted_to_cold += 1
             logger.debug("Demoted %s (score=%.4f) → cold", chunk.chunk_id[:8], chunk.vitality_score)
         else:
-            collection.migrate(chunk, Partition.WARM.value)
+            collection.migrate(chunk, Partition.WARM.value, auto_flush=False)
             report.demoted_to_warm += 1
             logger.debug("Demoted %s (score=%.4f) → warm", chunk.chunk_id[:8], chunk.vitality_score)
 
+    # 迁移全部完成后统一 flush，再 reload 分区
     collection.flush()
     collection.load(partition_names=["hot", "warm"])
 

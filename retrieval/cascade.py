@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 from core.config import VitalityConfig
-from core.models import Chunk
+from core.models import Chunk, Partition
 
 logger = logging.getLogger(__name__)
 
@@ -78,13 +78,51 @@ def _encode_query(query: str):
     return dense_vec, sparse_vec
 
 
+def _entity_to_chunk(entity: dict, default_partition: str) -> Optional[Chunk]:
+    """将 hybrid_search 返回的 entity 字段直接构建 Chunk"""
+    import json as _json
+    chunk_id = entity.get("chunk_id", "")
+    if not chunk_id:
+        return None
+    tags = entity.get("access_tags", "[]")
+    if isinstance(tags, str):
+        try:
+            tags = _json.loads(tags)
+        except Exception:
+            tags = []
+    partition_str = entity.get("partition", default_partition)
+    try:
+        partition = Partition(partition_str)
+    except ValueError:
+        partition = Partition.WARM
+    return Chunk(
+        chunk_id=chunk_id,
+        content=entity.get("content", ""),
+        parent_id=entity.get("parent_id", chunk_id),
+        parent_content=entity.get("parent_content", ""),
+        dept_id=entity.get("dept_id", ""),
+        access_tags=tags,
+        visit_count=entity.get("visit_count", 0),
+        like_count=entity.get("like_count", 0),
+        dislike_count=entity.get("dislike_count", 0),
+        vitality_score=entity.get("vitality_score", 0.5),
+        partition=partition,
+        last_active_ts=entity.get("last_active_ts", 0),
+        created_at=entity.get("created_at", 0),
+        source_type=entity.get("source_type", "text"),
+        doc_source=entity.get("doc_source", ""),
+    )
+
+
 def _hits_to_results(hits: List[dict], collection, default_partition: str) -> List[ChunkResult]:
-    """将 hybrid_search 返回的 hits 转为 ChunkResult 列表。"""
+    """将 hybrid_search 返回的 hits 转为 ChunkResult 列表。
+    直接从 entity 字段构建 Chunk，不再回查 Milvus（消除 N 次串行 RPC）。
+    """
     results = []
     for h in hits:
         entity = h.get("entity", {})
         chunk_id = h.get("chunk_id", entity.get("chunk_id", ""))
-        chunk = collection.get_chunk(chunk_id)
+        chunk = _entity_to_chunk(entity, default_partition)
         if chunk:
             results.append(ChunkResult(
                 chunk_id=chunk_id,
@@ -94,6 +132,14 @@ def _hits_to_results(hits: List[dict], collection, default_partition: str) -> Li
                 chunk=chunk,
             ))
     return results
+
+
+def _build_expr(user_expr: Optional[str]) -> str:
+    """将用户权限过滤条件与 is_parent 过滤合并，只检索 child chunk。"""
+    child_filter = "is_parent == 0"
+    if user_expr:
+        return f"({user_expr}) and {child_filter}"
+    return child_filter
 
 
 def _cascade_search_milvus(
@@ -107,8 +153,9 @@ def _cascade_search_milvus(
     dense_weight: float,
     sparse_weight: float,
 ) -> List[ChunkResult]:
-    """稠密+稀疏 RRF 级联检索。"""
+    """稠密+稀疏 RRF 级联检索，只搜 child chunk（is_parent==0）。"""
     dense_vec, sparse_vec = _encode_query(query)
+    expr = _build_expr(expr)  # 注入 is_parent 过滤
 
     all_results: List[ChunkResult] = []
 
@@ -153,20 +200,34 @@ def _cascade_search_milvus(
         all_results = _hits_to_results(hits, collection, "warm")
         all_results = sorted(all_results, key=lambda r: r.score, reverse=True)[:top_k]
         top_score = all_results[0].score if all_results else 0.0
-        hit = top_score > config.warm_circuit_breaker
+        circuit_break = top_score > config.warm_circuit_breaker
         logger.info(
             "rag_warm_search_done trace_id=%s hits=%d top_score=%.4f circuit_break=%s",
-            trace_id, len(all_results), top_score, hit,
+            trace_id, len(all_results), top_score, circuit_break,
         )
-        if all_results and hit:
+        if circuit_break:
+            # warm 分数足够高，直接返回，无需搜 cold
             return all_results[:top_k]
+        if all_results:
+            # warm 有结果但分数较低：额外搜 cold，把两路候选合并送 reranker。
+            # 注意：两路原始向量分数基准不同，不能直接比较大小做最终排序，
+            # 这里仅做候选池合并（去重），最终排序由 orchestrate.py 中的 reranker 负责。
+            logger.info(
+                "rag_warm_below_threshold trace_id=%s top_score=%.4f < %.2f, "
+                "appending cold candidates for reranker",
+                trace_id, top_score, config.warm_circuit_breaker,
+            )
     except Exception as e:
         logger.debug("Warm hybrid search: %s", e)
 
     # Stage 3: Cold
-    if search_cold or not all_results:
-        logger.info("rag_cold_search_start trace_id=%s search_cold=%s no_results=%s",
-                     trace_id, search_cold, not all_results)
+    # 触发条件：warm 无结果（兜底） / warm 分低（补充候选） / 调用方显式要求
+    need_cold = search_cold or not all_results or (
+        all_results and all_results[0].score <= config.warm_circuit_breaker
+    )
+    if need_cold:
+        logger.info("rag_cold_search_start trace_id=%s search_cold=%s warm_hits=%d",
+                    trace_id, search_cold, len(all_results))
         try:
             hits = collection.hybrid_search(
                 dense_vec=dense_vec,
@@ -178,9 +239,17 @@ def _cascade_search_milvus(
                 sparse_weight=sparse_weight,
             )
             cold_results = _hits_to_results(hits, collection, "cold")
-            all_results.extend(cold_results)
+            # 合并 warm + cold 候选，按 chunk_id 去重（同一 chunk 可能在两路都命中）
+            seen_ids = {r.chunk_id for r in all_results}
+            for r in cold_results:
+                if r.chunk_id not in seen_ids:
+                    all_results.append(r)
+                    seen_ids.add(r.chunk_id)
+            # 截断到 top_k，向量分数仅用于候选截断，不作为最终排序依据
+            # 真正的排序由 orchestrate.py 中的 reranker 负责
             all_results = sorted(all_results, key=lambda r: r.score, reverse=True)[:top_k]
-            logger.info("rag_cold_search_done trace_id=%s hits=%d", trace_id, len(all_results))
+            logger.info("rag_cold_search_done trace_id=%s cold_hits=%d merged_total=%d",
+                        trace_id, len(cold_results), len(all_results))
         except Exception as e:
             logger.debug("Cold hybrid search: %s", e)
 

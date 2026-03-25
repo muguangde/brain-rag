@@ -28,14 +28,16 @@ DENSE_DIM = 1024
 
 
 def _connect():
+    kwargs = dict(alias="default", host=MILVUS_HOST, port=str(MILVUS_PORT))
+    if MILVUS_USER and MILVUS_PASSWORD:
+        kwargs["user"] = MILVUS_USER
+        kwargs["password"] = MILVUS_PASSWORD
     try:
-        kwargs = dict(alias="default", host=MILVUS_HOST, port=MILVUS_PORT)
-        if MILVUS_USER and MILVUS_PASSWORD:
-            kwargs["user"] = MILVUS_USER
-            kwargs["password"] = MILVUS_PASSWORD
         connections.connect(**kwargs)
-    except Exception:
-        pass
+        logger.info("Milvus 连接成功: %s:%s", MILVUS_HOST, MILVUS_PORT)
+    except Exception as e:
+        logger.error("Milvus 连接失败: %s:%s — %s", MILVUS_HOST, MILVUS_PORT, e)
+        raise
 
 
 class MilvusCollection:
@@ -57,6 +59,8 @@ class MilvusCollection:
         FieldSchema(name="access_tags", dtype=DataType.VARCHAR, max_length=2048),
         FieldSchema(name="source_type", dtype=DataType.VARCHAR, max_length=16),
         FieldSchema(name="doc_source", dtype=DataType.VARCHAR, max_length=512),
+        # is_parent=1 表示父 chunk（仅存内容提供上下文），检索时过滤掉；0 为子 chunk（参与向量检索）
+        FieldSchema(name="is_parent", dtype=DataType.INT8),
         FieldSchema(name="dense_vector", dtype=DataType.FLOAT_VECTOR, dim=DENSE_DIM),
         FieldSchema(name="sparse_vector", dtype=DataType.SPARSE_FLOAT_VECTOR),
     ]
@@ -109,6 +113,7 @@ class MilvusCollection:
                 "access_tags": tags,
                 "source_type": e.get("source_type", "text"),
                 "doc_source": e.get("doc_source", ""),
+                "is_parent": int(e.get("is_parent", 0)),
                 "dense_vector": e["dense_vector"],
                 "sparse_vector": sparse,
             }
@@ -159,7 +164,8 @@ class MilvusCollection:
             output_fields=["chunk_id", "content", "parent_id", "parent_content",
                            "dept_id", "access_tags", "visit_count", "like_count",
                            "dislike_count", "vitality_score", "partition",
-                           "created_at", "last_active_ts", "source_type", "doc_source"],
+                           "created_at", "last_active_ts", "source_type", "doc_source",
+                           "is_parent"],
         )
         hits = []
         for result_group in results:
@@ -259,18 +265,19 @@ class MilvusCollection:
         self._col.flush()
         return {p: self._col.partition(p).num_entities for p in ["hot", "warm", "cold"]}
 
-    def upsert_scalar(self, chunk_id: str, partition: str, **kwargs) -> None:
+    def upsert_scalar(self, chunk_id: str, partition: str, auto_flush: bool = True, **kwargs) -> None:
         """
         更新 chunk 的标量字段（visit_count / like_count / dislike_count /
         vitality_score / last_active_ts 等）。
         先查出完整行（含向量），更新指定字段后执行 upsert。
+        auto_flush=False 时不自动 flush，批量场景下由调用方统一 flush()。
         """
         all_fields = [
             "chunk_id", "parent_id", "content", "parent_content",
             "dept_id", "access_tags", "visit_count", "like_count",
             "dislike_count", "vitality_score", "partition",
             "created_at", "last_active_ts", "source_type", "doc_source",
-            "dense_vector", "sparse_vector",
+            "is_parent", "dense_vector", "sparse_vector",
         ]
         res = self._col.query(
             expr=f'chunk_id == "{chunk_id}"',
@@ -292,7 +299,67 @@ class MilvusCollection:
         row["partition"] = partition
 
         self._col.upsert([row])
-        self._col.flush()
+        if auto_flush:
+            self._col.flush()
+
+    def load(self, partition_names: Optional[List[str]] = None) -> None:
+        """将指定分区加载到内存（使其可查询/检索）。
+        不传 partition_names 时默认加载全部三个分区。
+        """
+        targets = partition_names or ["hot", "warm", "cold"]
+        self._col.load(partition_names=targets)
+        logger.info("Milvus partitions loaded: %s", targets)
+
+    def delete(self, chunk_id: str, partition: str) -> None:
+        """从指定分区物理删除 chunk。"""
+        self._col.delete(
+            expr=f'chunk_id == "{chunk_id}"',
+            partition_name=partition,
+        )
+
+    def migrate(self, chunk: "Chunk", target_partition: str, auto_flush: bool = False) -> None:
+        """将 chunk 物理迁移到目标分区（delete 原分区 + insert 目标分区）。
+        与 cascade search 的 partition_names 过滤对齐：只有物理在目标分区才能被检索到。
+        auto_flush=False 时不自动 flush，由调用方在批量迁移结束后统一 flush()。
+        """
+        if chunk.partition.value == target_partition:
+            return
+        all_fields = [
+            "chunk_id", "parent_id", "content", "parent_content",
+            "dept_id", "access_tags", "visit_count", "like_count",
+            "dislike_count", "vitality_score", "partition",
+            "created_at", "last_active_ts", "source_type", "doc_source",
+            "is_parent", "dense_vector", "sparse_vector",
+        ]
+        res = self._col.query(
+            expr=f'chunk_id == "{chunk.chunk_id}"',
+            output_fields=all_fields,
+        )
+        if not res:
+            logger.warning("migrate: chunk_id=%s not found, skip", chunk.chunk_id)
+            return
+        row = dict(res[0])
+        tags = row.get("access_tags", "[]")
+        if isinstance(tags, list):
+            row["access_tags"] = json.dumps(tags, ensure_ascii=False)
+        sparse = row.get("sparse_vector")
+        if not sparse:
+            row["sparse_vector"] = {0: 0.0}
+        row["partition"] = target_partition
+
+        # 物理迁移：先从原分区删除，再插入目标分区
+        self._col.delete(
+            expr=f'chunk_id == "{chunk.chunk_id}"',
+            partition_name=chunk.partition.value,
+        )
+        self._col.insert([row], partition_name=target_partition)
+
+        if auto_flush:
+            self._col.flush()
+        logger.debug(
+            "migrate: chunk_id=%s %s -> %s",
+            chunk.chunk_id[:8], chunk.partition.value, target_partition,
+        )
 
     def find_partition_of(self, chunk_id: str) -> str:
         for p in ["hot", "warm", "cold"]:

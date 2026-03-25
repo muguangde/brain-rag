@@ -144,7 +144,6 @@ python -c "from huggingface_hub import snapshot_download; snapshot_download('BAA
 | 问题 | 原因 | 解决方案 |
 |------|------|----------|
 | Windows 上 HuggingFace 缓存无法使用符号链接 | Windows 默认不支持 symlink | 开启「开发者模式」或以管理员运行 Python；或设置 `HF_HUB_DISABLE_SYMLINKS_WARNING=1` 忽略警告（不影响功能） |
-| `FlagEmbedding` 报 `is_torch_fx_available` 错误 | transformers 4.52+ 移除了该方法 | 项目 `core/compat.py` 已自动打补丁，无需手动处理 |
 | PyTorch 无法使用 GPU（`cuda.is_available()=False`） | 安装的是 CPU 版 torch | 重装 CUDA 版：`pip uninstall torch -y && pip install torch --index-url https://download.pytorch.org/whl/cu124` |
 | macOS ARM（M 系列芯片）模型加载慢 | FlagEmbedding 的 `use_fp16=True` 在 MPS 上有兼容问题 | 项目已根据设备自动选择 `device`，M 系列会使用 `mps` 或 `cpu` |
 | Windows PowerShell 不支持 `&&` 连接命令 | PowerShell 语法差异 | 用 `;` 替代 `&&`，或分行执行 |

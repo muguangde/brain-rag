@@ -88,9 +88,11 @@ def run_etl_pipeline(
             "doc_source": doc_name,
         }
 
+    now = int(time.time())   # 前移：_make_entity 闭包捕获时已定义
     vec_idx = 0
-    now = int(time.time())
+    batch: List[dict] = []
     count = 0
+    BATCH_SIZE = 100  # 每批最多 100 条，避免单次 RPC 过大
 
     for parent_text, children in parent_child_pairs:
         parent_id = Chunk.make_id()
@@ -98,8 +100,9 @@ def run_etl_pipeline(
             parent_id, parent_id, parent_text, parent_text,
             dense_vectors[vec_idx], sparse_to_milvus_format(lexical_weights[vec_idx]),
         )
+        parent_entity["is_parent"] = 1   # 标记为父 chunk，检索时过滤掉
+        batch.append(parent_entity)
         vec_idx += 1
-        collection.insert([parent_entity], partition_name="warm")
         count += 1
 
         for child_text in children:
@@ -107,10 +110,18 @@ def run_etl_pipeline(
                 Chunk.make_id(), parent_id, child_text, parent_text,
                 dense_vectors[vec_idx], sparse_to_milvus_format(lexical_weights[vec_idx]),
             )
+            child_entity["is_parent"] = 0  # 子 chunk，参与向量检索
+            batch.append(child_entity)
             vec_idx += 1
-            collection.insert([child_entity], partition_name="warm")
             count += 1
 
+        # 积攒够一批就 flush，避免内存堆积
+        if len(batch) >= BATCH_SIZE:
+            collection.insert(batch, partition_name="warm")
+            batch.clear()
+
+    if batch:
+        collection.insert(batch, partition_name="warm")
     collection.flush()
     logger.info("ETL done: file=%s chunks=%d (parents+children) dept_id=%s", doc_name, count, dept_id)
     return count

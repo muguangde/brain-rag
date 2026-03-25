@@ -34,13 +34,6 @@ try:
 except ImportError:
     pass
 
-# Milvus：score/distance 恒为 0 时用 distances 字段回退（须在首次 search 前执行）
-try:
-    from core.compat import patch_milvus_search_scores
-    patch_milvus_search_scores()
-except ImportError:
-    pass
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 

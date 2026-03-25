@@ -309,7 +309,7 @@ def orchestrate_query(
         )
     results = dedup_results
 
-    # 5. 记录访问（同 parent 只记一次，异步执行不阻塞主链路）
+    # 5. 记录访问（同 parent 只记一次，异步执行不阻塞主链路），todo这里先异步更新，milvus数据库写入可能会有性能问题，后期看把这些标量都统一迁到mysql或者redis里会更合适，需要评估
     try:
         import threading
         from evolve.realtime_updater import record_visit

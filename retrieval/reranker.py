@@ -11,11 +11,6 @@ try:
     setup_hf_env()
 except Exception:
     pass
-try:
-    from core.compat import patch_transformers_for_flagembedding
-    patch_transformers_for_flagembedding()
-except Exception:
-    pass
 
 logger = logging.getLogger(__name__)
 

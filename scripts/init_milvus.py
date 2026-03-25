@@ -46,6 +46,7 @@ def build_schema() -> CollectionSchema:
         FieldSchema(name="access_tags", dtype=DataType.VARCHAR, max_length=2048),
         FieldSchema(name="source_type", dtype=DataType.VARCHAR, max_length=16),
         FieldSchema(name="doc_source", dtype=DataType.VARCHAR, max_length=512),
+        FieldSchema(name="is_parent", dtype=DataType.INT8),
         FieldSchema(name="dense_vector", dtype=DataType.FLOAT_VECTOR, dim=DENSE_DIM),
         FieldSchema(name="sparse_vector", dtype=DataType.SPARSE_FLOAT_VECTOR),
     ]
