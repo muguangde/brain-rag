@@ -85,6 +85,10 @@ def synthesize_with_llm(
 
     t0 = time.perf_counter()
     logger.info("rag_llm_start trace_id=%s model=%s context_sources=%d", trace_id, config.model, len(results))
+    logger.info(
+        "rag_llm_prompt trace_id=%s prompt_len=%d",
+        trace_id, len(prompt),
+    )
     try:
         resp = client.chat.completions.create(
             model=config.model,

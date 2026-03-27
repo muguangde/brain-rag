@@ -62,7 +62,14 @@ def rerank(query: str, results: List[ChunkResult], top_k: int = 5) -> List[Chunk
         return results[:top_k]
 
     try:
-        pairs = [[query, r.content] for r in results]
+        # 优先用 parent_content 做精排，语义更完整；子 chunk 内容作为兜底
+        pairs = [[query, r.chunk.parent_content or r.content] for r in results]
+        logger.info(
+            "rerank_input query=%r pairs=%d pair_lens=%s",
+            query[:60],
+            len(pairs),
+            [len(p[1]) for p in pairs],
+        )
         scores = model.compute_score(pairs, normalize=True)
         if not isinstance(scores, list):
             scores = [float(scores)]
@@ -75,7 +82,12 @@ def rerank(query: str, results: List[ChunkResult], top_k: int = 5) -> List[Chunk
         for chunk_result, score in ranked[:top_k]:
             chunk_result.score = float(score)
             reranked.append(chunk_result)
-        logger.debug("rerank done: %d -> %d, top_score=%.4f", len(results), len(reranked), reranked[0].score if reranked else 0)
+        logger.info(
+            "rerank_output top_k=%d scores=%s chunk_ids=%s",
+            len(reranked),
+            [round(r.score, 4) for r in reranked],
+            [r.chunk_id[:8] for r in reranked],
+        )
         return reranked
     except Exception as e:
         logger.warning("rerank compute_score 失败: %s，保持原始顺序", e)

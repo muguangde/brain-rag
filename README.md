@@ -98,6 +98,69 @@ npm run dev
 
 ---
 
+## 原生部署脚本（复用本地依赖）
+
+适用场景：你已经手工准备好依赖，只想一键启动/停止服务。
+
+### 前置条件
+
+- 已存在后端虚拟环境：`./.venv`（且可正常 `import fastapi/uvicorn` 等依赖）
+- 已安装前端依赖：`frontend/node_modules`
+- 已配置 `./.env`
+
+> `deploy-native.sh` 不会安装依赖，只会校验并启动服务。
+
+### 部署（公网可访问）
+
+```bash
+cd /opt/project/brain-rag
+./deploy-native.sh
+```
+
+默认监听：
+
+- 前端：`0.0.0.0:3000`
+- 后端：`0.0.0.0:8000`
+
+脚本会输出本地/LAN/公网访问地址，并将 pid 写入 `.deploy-native/`，日志写入：
+
+- `logs/frontend.native.log`
+- `logs/backend.native.log`
+
+如果要修改端口，可以用环境变量：
+
+```bash
+BACKEND_PORT=8000 FRONTEND_PORT=3000 ./deploy-native.sh
+```
+
+### 卸载（停止服务）
+
+```bash
+cd /opt/project/brain-rag
+./uninstall-native.sh
+```
+
+该命令会停止前后端进程，并清理 `.deploy-native/` 与 native 日志文件。
+
+### 卸载并清理依赖（可选）
+
+```bash
+cd /opt/project/brain-rag
+./uninstall-native.sh --purge
+```
+
+会额外删除：
+
+- `./.venv`
+- `frontend/node_modules`
+
+### 公网访问注意事项
+
+- 云服务器安全组放行 TCP `3000`、`8000`
+- 系统防火墙放行 TCP `3000`、`8000`
+
+---
+
 ## 模型下载
 
 BGE-M3（Embedding）和 BGE-Reranker-v2-M3（精排）模型在**服务首次启动时自动下载**，缓存于项目根目录的 `models/` 下（不提交 git）。

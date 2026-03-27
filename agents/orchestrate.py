@@ -250,12 +250,14 @@ def orchestrate_query(
         )
     logger.info("retrieval_done trace_id=%s hits=%d", trace_id, len(results))
 
-    # 4. Rerank：精排取 top3
+    # 4. Rerank：精排
+    # rerank 时先保留更多候选（synthesis_top_k * 3），确保去重后仍有足够的多样化 parent
     synthesis_top_k = 3
+    rerank_candidate_k = synthesis_top_k * 3  # 送入 reranker 的候选数，去重前的缓冲
     if use_rerank and results:
         try:
             from retrieval.reranker import rerank
-            results = rerank(user_query, results, top_k=synthesis_top_k)
+            results = rerank(user_query, results, top_k=rerank_candidate_k)
             top_ids = [(r.chunk.parent_id or r.chunk_id)[:8] for r in results]
             logger.info(
                 "rag_rerank_done trace_id=%s top_k=%d top_parent_ids=%s",
@@ -263,38 +265,25 @@ def orchestrate_query(
             )
         except Exception as e:
             logger.warning("rerank failed: %s, use original order", e)
-            results = results[:synthesis_top_k]
+            results = results[:rerank_candidate_k]
     else:
-        results = results[:synthesis_top_k]
+        results = results[:rerank_candidate_k]
 
-    # 4.1 按 parent_id 去重：同 parent 只保留一条，优先保留父 chunk 自身（chunk_id==parent_id），
-    # 父 chunk 不在结果中时才用分数最高的子 chunk（并继承父 chunk 的最高 rerank 分）
+    # 4.1 按 parent_id 去重：同一 parent 下只保留 rerank 分最高的子 chunk，
+    # 确保送入 LLM 的每个来源对应不同的父文档段落。
+    # reranker 先取 rerank_candidate_k 再去重，保证去重后能凑够 synthesis_top_k 个不同 parent。
     logger.info(
         "rag_pre_dedup trace_id=%s chunks=%s",
         trace_id,
         [(r.chunk_id[:8], (r.chunk.parent_id or "")[:8], round(r.score, 4)) for r in results],
     )
+    # 检索层已过滤 is_parent==0，results 中全为子 chunk；
+    # 同一 parent_id 只保留 rerank 分数最高的那个子 chunk
     seen_parent: Dict[str, ChunkResult] = {}
     for r in results:
         pid = r.chunk.parent_id or r.chunk_id
-        if pid not in seen_parent:
+        if pid not in seen_parent or r.score > seen_parent[pid].score:
             seen_parent[pid] = r
-        else:
-            prev = seen_parent[pid]
-            # 优先保留父 chunk 自身（chunk_id == parent_id）
-            r_is_parent = (r.chunk_id == pid)
-            prev_is_parent = (prev.chunk_id == pid)
-            if r_is_parent and not prev_is_parent:
-                # 切换为父 chunk，但继承子 chunk 的最高 rerank 分
-                r.score = max(r.score, prev.score)
-                seen_parent[pid] = r
-            elif not r_is_parent and not prev_is_parent:
-                # 两个都是子 chunk，保留分数高的
-                if r.score > prev.score:
-                    seen_parent[pid] = r
-            # prev 是父 chunk 时保留 prev，但更新 score 为更高值
-            elif prev_is_parent and not r_is_parent:
-                prev.score = max(prev.score, r.score)
 
     dedup_results = sorted(seen_parent.values(), key=lambda x: x.score, reverse=True)[:synthesis_top_k]
     logger.info(
@@ -302,22 +291,28 @@ def orchestrate_query(
         trace_id,
         [(r.chunk_id[:8], (r.chunk.parent_id or "")[:8], round(r.score, 4)) for r in dedup_results],
     )
-    if len(dedup_results) < len(results):
-        logger.info(
-            "rag_dedup_by_parent trace_id=%s before=%d after=%d",
-            trace_id, len(results), len(dedup_results),
-        )
+    logger.info(
+        "rag_dedup_by_parent trace_id=%s before=%d after=%d",
+        trace_id, len(results), len(dedup_results),
+    )
     results = dedup_results
 
-    # 5. 记录访问（同 parent 只记一次，异步执行不阻塞主链路），todo这里先异步更新，milvus数据库写入可能会有性能问题，后期看把这些标量都统一迁到mysql或者redis里会更合适，需要评估
+    # 5. 记录访问（parent + child 都记，异步执行不阻塞主链路）
+    # parent 和 child 在 Milvus 中是独立的行，各自有独立的 visit_count，
+    # brain_pulse 对两者分别计算 vitality，所以两者都需要更新才能正确参与热力学调度。
+    # todo 后期看把这些标量都统一迁到 mysql 或者 redis 里会更合适，需要评估
     try:
         import threading
         from evolve.realtime_updater import record_visit
-        parent_ids = list({r.chunk.parent_id or r.chunk_id for r in results})
+        ids_to_record: set = set()
+        for r in results:
+            ids_to_record.add(r.chunk_id)
+            if r.chunk.parent_id and r.chunk.parent_id != r.chunk_id:
+                ids_to_record.add(r.chunk.parent_id)
         def _async_record():
-            for pid in parent_ids:
+            for cid in ids_to_record:
                 try:
-                    record_visit(collection, pid)
+                    record_visit(collection, cid)
                 except Exception as _e:
                     logger.debug("record_visit async: %s", _e)
         threading.Thread(target=_async_record, daemon=True).start()
