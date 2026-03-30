@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.models import Chunk
 from etl.embedder import DENSE_DIM, encode, sparse_to_milvus_format
 from etl.parser import parse_to_markdown
-from etl.splitter import split_parent_child
+from etl.splitter import split_parent_child_by_heading
 
 logger = logging.getLogger(__name__)
 
@@ -39,12 +39,11 @@ def run_etl_pipeline(
     """
     doc_name = doc_source or Path(raw_doc_path).name
     raw_text = parse_to_markdown(raw_doc_path)
-    parent_child_pairs = split_parent_child(
+    parent_child_pairs = split_parent_child_by_heading(
         raw_text,
-        parent_size=parent_size,
-        parent_overlap=parent_overlap,
         child_size=child_size,
         child_overlap=child_overlap,
+        parent_max_tokens=parent_size,
     )
 
     if not parent_child_pairs:

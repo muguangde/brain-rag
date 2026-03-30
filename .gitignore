@@ -94,3 +94,5 @@ desktop.ini
 
 # other
 *.pid
+
+tests/rag_eval/reports/
