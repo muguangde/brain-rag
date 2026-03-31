@@ -74,7 +74,7 @@ def collect_rag_samples(
             answer = "RAG 链路调用失败"
             contexts = ["未检索到相关内容"]
 
-        ground_truth = "；".join(case.expected_keywords)
+        ground_truth = case.ground_truth
         questions.append(case.question)
         answers.append(answer)
         contexts_list.append(contexts)

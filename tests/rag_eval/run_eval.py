@@ -140,17 +140,21 @@ def main():
     from langchain_openai import ChatOpenAI
 
     llm_cfg = load_llm_config()
-    llm = ChatOpenAI(
-        model=llm_cfg.model,
-        openai_api_key=llm_cfg.api_key,
-        openai_api_base=llm_cfg.base_url,
-        temperature=0.1,
+    eval_model = os.environ.get("RAGAS_EVAL_MODEL") or "qwen-max"
+    eval_base_url = os.environ.get("RAGAS_EVAL_BASE_URL") or llm_cfg.base_url
+    eval_api_key = os.environ.get("RAGAS_EVAL_API_KEY") or llm_cfg.api_key
+    eval_llm = ChatOpenAI(
+        model=eval_model,
+        openai_api_key=eval_api_key,
+        openai_api_base=eval_base_url,
+        temperature=0.0,
     )
+    logger.info("评估 LLM: %s (独立于 RAG 合成所用的 %s)", eval_model, llm_cfg.model)
 
     metric_list = [faithfulness, context_precision, context_recall]
     metric_names = ["faithfulness", "context_precision", "context_recall"]
 
-    score = evaluate(Dataset.from_dict(samples), metrics=metric_list, llm=llm)
+    score = evaluate(Dataset.from_dict(samples), metrics=metric_list, llm=eval_llm)
 
     # 5. 输出结果
     df = score.to_pandas()
@@ -182,6 +186,8 @@ def main():
             "top_k": args.top_k,
             "llm_synthesis": use_llm,
             "llm_model": llm_cfg.model,
+            "rag_model": llm_cfg.model,
+            "eval_model": eval_model,
             "collection": col._name,
         },
         "summary": {m: round(float(df[m].mean()), 4) for m in available},
@@ -229,7 +235,13 @@ def _generate_html_report(cases, samples, df, metrics, summary, config, html_pat
         case = cases[i]
         answer_preview = samples["answer"][i][:150].replace("<", "&lt;").replace(">", "&gt;")
         ctx_count = len(samples["contexts"][i])
-        gt = samples["ground_truth"][i].replace("；", " / ")
+        gt = (
+            samples["ground_truth"][i]
+            .replace("；", " / ")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;")
+        )
 
         cells = f'<td style="padding:6px 10px;white-space:nowrap">{case.case_id}</td>'
         cells += f'<td style="padding:6px 10px">{case.question}</td>'
@@ -237,7 +249,7 @@ def _generate_html_report(cases, samples, df, metrics, summary, config, html_pat
             v = row.get(m, float("nan"))
             cells += f'<td style="padding:6px 10px;text-align:center;background:{_score_bg(v)};color:{_score_color(v)};font-weight:600">{v:.2f}</td>'
         cells += f'<td style="padding:6px 10px;text-align:center">{ctx_count}</td>'
-        cells += f'<td style="padding:6px 10px;font-size:12px;color:#666;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{gt}</td>'
+        cells += f'<td style="padding:6px 10px;font-size:12px;color:#666;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{gt}">{gt}</td>'
         cells += f'<td style="padding:6px 10px;font-size:12px;color:#444;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{answer_preview}">{answer_preview}</td>'
         bg = "#fff" if i % 2 == 0 else "#f9fafb"
         detail_rows += f'<tr style="background:{bg}">{cells}</tr>\n'
@@ -266,7 +278,7 @@ def _generate_html_report(cases, samples, df, metrics, summary, config, html_pat
 <body>
 <div class="container">
   <h1>RAG 评估报告</h1>
-  <p class="subtitle">生成时间: {time.strftime("%Y-%m-%d %H:%M:%S")} &nbsp;|&nbsp; collection: {config.get("collection","")} &nbsp;|&nbsp; model: {config.get("llm_model","")}</p>
+  <p class="subtitle">生成时间: {time.strftime("%Y-%m-%d %H:%M:%S")} &nbsp;|&nbsp; collection: {config.get("collection","")} &nbsp;|&nbsp; RAG生成模型: {config.get("rag_model", config.get("llm_model",""))} &nbsp;|&nbsp; 评判模型: {config.get("eval_model","")}</p>
 
   <div class="card">
     <h2>评估配置</h2>
@@ -275,6 +287,8 @@ def _generate_html_report(cases, samples, df, metrics, summary, config, html_pat
       <div class="config-item"><span>题数: </span>{len(cases)}</div>
       <div class="config-item"><span>top_k: </span>{config.get("top_k","")}</div>
       <div class="config-item"><span>LLM合成: </span>{"是" if config.get("llm_synthesis") else "否"}</div>
+      <div class="config-item"><span>RAG生成模型: </span>{config.get("rag_model", config.get("llm_model",""))}</div>
+      <div class="config-item"><span>评判模型: </span>{config.get("eval_model","")}</div>
     </div>
   </div>
 
@@ -292,7 +306,7 @@ def _generate_html_report(cases, samples, df, metrics, summary, config, html_pat
         <th style="padding:8px 10px">问题</th>
         {metric_headers}
         <th style="padding:8px 10px;text-align:center">上下文数</th>
-        <th style="padding:8px 10px">期望关键词</th>
+        <th style="padding:8px 10px">期望答案</th>
         <th style="padding:8px 10px">回答摘要</th>
       </tr></thead>
       <tbody>{detail_rows}</tbody>
