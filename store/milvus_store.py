@@ -184,7 +184,8 @@ class MilvusCollection:
             output_fields=["chunk_id", "content", "parent_id", "parent_content",
                            "dept_id", "access_tags", "visit_count", "like_count",
                            "dislike_count", "vitality_score", "partition",
-                           "created_at", "last_active_ts", "source_type", "doc_source"],
+                           "created_at", "last_active_ts", "source_type", "doc_source",
+                           "is_parent"],
         )
         if not res:
             return None
@@ -211,21 +212,26 @@ class MilvusCollection:
             created_at=r.get("created_at", 0),
             source_type=r.get("source_type", "text"),
             doc_source=r.get("doc_source", ""),
+            is_parent=bool(r.get("is_parent", 0)),
         )
 
-    def all_chunks(self, batch_size: int = 500) -> list:
-        """返回所有 Chunk 对象（分批 query，避免单次拉取过大）。"""
+    def all_chunks(self, batch_size: int = 500, children_only: bool = False) -> list:
+        """返回 Chunk 对象列表（分批 query，避免单次拉取过大）。
+        children_only=True 时只返回子 chunk（is_parent==0），跳过父 chunk。
+        """
         output_fields = [
             "chunk_id", "content", "parent_id", "parent_content",
             "dept_id", "access_tags", "visit_count", "like_count",
             "dislike_count", "vitality_score", "partition",
             "created_at", "last_active_ts", "source_type", "doc_source",
+            "is_parent",
         ]
+        expr = 'is_parent == 0' if children_only else 'chunk_id != ""'
         chunks = []
         offset = 0
         while True:
             res = self._col.query(
-                expr='chunk_id != ""',
+                expr=expr,
                 output_fields=output_fields,
                 offset=offset,
                 limit=batch_size,
@@ -255,6 +261,7 @@ class MilvusCollection:
                     created_at=r.get("created_at", 0),
                     source_type=r.get("source_type", "text"),
                     doc_source=r.get("doc_source", ""),
+                    is_parent=bool(r.get("is_parent", 0)),
                 ))
             if len(res) < batch_size:
                 break
@@ -298,7 +305,9 @@ class MilvusCollection:
         row.update(kwargs)
         row["partition"] = partition
 
-        self._col.upsert([row])
+        # 必须指定 partition_name，否则 Milvus upsert 会将行落入 _default 分区
+        # 导致 chunk 物理分区被悄悄改变，后续 migrate 的 delete 找不到它
+        self._col.upsert([row], partition_name=partition)
         if auto_flush:
             self._col.flush()
 
@@ -317,13 +326,11 @@ class MilvusCollection:
             partition_name=partition,
         )
 
-    def migrate(self, chunk: "Chunk", target_partition: str, auto_flush: bool = False) -> None:
-        """将 chunk 物理迁移到目标分区（delete 原分区 + insert 目标分区）。
-        与 cascade search 的 partition_names 过滤对齐：只有物理在目标分区才能被检索到。
-        auto_flush=False 时不自动 flush，由调用方在批量迁移结束后统一 flush()。
+    def migrate(self, chunk: "Chunk", target_partition: str, auto_flush: bool = True) -> None:
+        """将单条 chunk 物理迁移到目标分区（delete + flush + insert）。
+        适用于 admin force move 等单条操作场景。
+        批量迁移请使用 migrate_batch。
         """
-        if chunk.partition.value == target_partition:
-            return
         all_fields = [
             "chunk_id", "parent_id", "content", "parent_content",
             "dept_id", "access_tags", "visit_count", "like_count",
@@ -338,7 +345,12 @@ class MilvusCollection:
         if not res:
             logger.warning("migrate: chunk_id=%s not found, skip", chunk.chunk_id)
             return
+
         row = dict(res[0])
+        actual_src = self.find_partition_of(chunk.chunk_id)
+        if actual_src == target_partition:
+            return
+
         tags = row.get("access_tags", "[]")
         if isinstance(tags, list):
             row["access_tags"] = json.dumps(tags, ensure_ascii=False)
@@ -347,19 +359,88 @@ class MilvusCollection:
             row["sparse_vector"] = {0: 0.0}
         row["partition"] = target_partition
 
-        # 物理迁移：先从原分区删除，再插入目标分区
         self._col.delete(
             expr=f'chunk_id == "{chunk.chunk_id}"',
-            partition_name=chunk.partition.value,
+            partition_name=actual_src,
         )
+        self._col.flush()
         self._col.insert([row], partition_name=target_partition)
-
         if auto_flush:
             self._col.flush()
-        logger.debug(
-            "migrate: chunk_id=%s %s -> %s",
-            chunk.chunk_id[:8], chunk.partition.value, target_partition,
+        logger.debug("migrate: chunk_id=%s %s -> %s",
+                     chunk.chunk_id[:8], actual_src, target_partition)
+
+    def migrate_batch(self, migrations: List[tuple]) -> int:
+        """批量物理迁移：一次 delete-flush-insert-flush，避免逐条 flush 的巨大开销。
+
+        参数 migrations: [(chunk_id, src_partition, target_partition), ...]
+        返回实际迁移成功的条数。
+
+        流程：
+        1. 按 (chunk_id, src, target) 去重，跳过 src==target
+        2. 批量 query 待迁移 chunk 的完整行（含向量）
+        3. 按 src_partition 分组批量 delete
+        4. 一次 flush（确保所有 delete 落盘，防止主键冲突）
+        5. 按 target_partition 分组批量 insert
+        6. 一次 flush
+        """
+        tasks = [(cid, src, tgt) for cid, src, tgt in migrations if src != tgt]
+        if not tasks:
+            return 0
+
+        all_fields = [
+            "chunk_id", "parent_id", "content", "parent_content",
+            "dept_id", "access_tags", "visit_count", "like_count",
+            "dislike_count", "vitality_score", "partition",
+            "created_at", "last_active_ts", "source_type", "doc_source",
+            "is_parent", "dense_vector", "sparse_vector",
+        ]
+
+        all_ids = [cid for cid, _, _ in tasks]
+        id_list_str = ", ".join(f'"{cid}"' for cid in all_ids)
+        rows_raw = self._col.query(
+            expr=f"chunk_id in [{id_list_str}]",
+            output_fields=all_fields,
         )
+        row_map: Dict[str, dict] = {}
+        for r in rows_raw:
+            row = dict(r)
+            tags = row.get("access_tags", "[]")
+            if isinstance(tags, list):
+                row["access_tags"] = json.dumps(tags, ensure_ascii=False)
+            sparse = row.get("sparse_vector")
+            if not sparse:
+                row["sparse_vector"] = {0: 0.0}
+            row_map[row["chunk_id"]] = row
+
+        del_by_src: Dict[str, List[str]] = {}
+        ins_by_tgt: Dict[str, List[dict]] = {}
+        migrated = 0
+
+        for cid, src, tgt in tasks:
+            if cid not in row_map:
+                logger.warning("migrate_batch: chunk_id=%s not found, skip", cid[:8])
+                continue
+            del_by_src.setdefault(src, []).append(cid)
+            row = row_map[cid]
+            row["partition"] = tgt
+            ins_by_tgt.setdefault(tgt, []).append(row)
+            migrated += 1
+
+        for part, ids in del_by_src.items():
+            id_expr = ", ".join(f'"{cid}"' for cid in ids)
+            self._col.delete(expr=f"chunk_id in [{id_expr}]", partition_name=part)
+            logger.debug("migrate_batch: deleted %d from %s", len(ids), part)
+
+        self._col.flush()
+
+        for part, rows in ins_by_tgt.items():
+            self._col.insert(rows, partition_name=part)
+            logger.debug("migrate_batch: inserted %d into %s", len(rows), part)
+
+        self._col.flush()
+        logger.info("migrate_batch: %d chunks migrated (2 flushes)", migrated)
+        return migrated
 
     def find_partition_of(self, chunk_id: str) -> str:
         for p in ["hot", "warm", "cold"]:

@@ -17,6 +17,10 @@ def compute_vitality(
 ) -> float:
     """
     Compute the thermodynamic vitality score for a knowledge chunk.
+
+    Uses a blended formula: base_score * time_decay + (1 - base_score) * formula.
+    This ensures: (1) zero-activity chunks start at base_score and decay over time,
+    (2) any activity strictly increases the score — no inversion.
     """
     if config is None:
         config = VitalityConfig()
@@ -33,11 +37,10 @@ def compute_vitality(
 
     time_decay = config.decay_factor ** days_elapsed
 
-    if visit_count == 0 and like_count == 0 and dislike_count == 0:
-        return config.initial_vitality
-
     raw = config.T * order_proxy * time_decay
-    vitality = 1.0 - math.exp(-raw / config.normalization_scale)
+    formula_score = 1.0 - math.exp(-raw / config.normalization_scale)
+
+    vitality = config.base_score * time_decay + (1.0 - config.base_score) * formula_score
 
     return round(min(1.0, max(0.0, vitality)), 4)
 

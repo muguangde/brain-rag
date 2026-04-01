@@ -29,7 +29,7 @@ class MockMilvusCollection:
     def delete(self, chunk_id: str, partition: str) -> None:
         self._store[partition].pop(chunk_id, None)
 
-    def upsert_scalar(self, chunk_id: str, partition: str, **fields) -> None:
+    def upsert_scalar(self, chunk_id: str, partition: str, auto_flush: bool = True, **fields) -> None:
         chunk = self._store[partition].get(chunk_id)
         if chunk is None:
             raise KeyError(f"chunk_id={chunk_id} not found in partition={partition}")
@@ -71,17 +71,34 @@ class MockMilvusCollection:
     def stats(self) -> dict:
         return {p: len(chunks) for p, chunks in self._store.items()}
 
-    def all_chunks(self) -> List[Chunk]:
-        return self.query()
+    def all_chunks(self, children_only: bool = False) -> List[Chunk]:
+        chunks = self.query()
+        if children_only:
+            return [c for c in chunks if not c.is_parent]
+        return chunks
 
-    def migrate(self, chunk: Chunk, target_partition: str) -> None:
-        """Move chunk to target partition (for Brain-Pulse)."""
+    def migrate(self, chunk: Chunk, target_partition: str, auto_flush: bool = True) -> None:
+        """Move single chunk to target partition."""
         src = chunk.partition.value
         if src == target_partition:
             return
         self.delete(chunk.chunk_id, src)
         chunk.partition = Partition(target_partition)
         self.insert([chunk.to_dict()], partition_name=target_partition)
+
+    def migrate_batch(self, migrations: list) -> int:
+        """批量迁移: [(chunk_id, src_partition, target_partition), ...]"""
+        count = 0
+        for cid, src, tgt in migrations:
+            if src == tgt:
+                continue
+            chunk = self._store[src].pop(cid, None)
+            if chunk is None:
+                continue
+            chunk.partition = Partition(tgt)
+            self._store[tgt][cid] = chunk
+            count += 1
+        return count
 
 
 def _dict_to_chunk(d: dict) -> Chunk:
@@ -99,6 +116,7 @@ def _dict_to_chunk(d: dict) -> Chunk:
         partition=Partition(d.get("partition", "warm")),
         last_active_ts=d.get("last_active_ts", int(time.time())),
         created_at=d.get("created_at", int(time.time())),
+        is_parent=bool(d.get("is_parent", False)),
     )
 
 
@@ -150,6 +168,7 @@ def build_mock_collection() -> MockMilvusCollection:
             partition=Partition(init_part),
             last_active_ts=now - days_ago * DAY,
             created_at=now - (days_ago + 10) * DAY,
+            is_parent=True,
         )
         col.insert([parent_chunk.to_dict()], partition_name=init_part)
 
@@ -168,6 +187,7 @@ def build_mock_collection() -> MockMilvusCollection:
                 partition=Partition(init_part),
                 last_active_ts=now - days_ago * DAY,
                 created_at=now - (days_ago + 10) * DAY,
+                is_parent=False,
             )
             col.insert([chunk.to_dict()], partition_name=init_part)
 

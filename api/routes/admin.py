@@ -9,9 +9,9 @@ router = APIRouter()
 from api.state import get_collection as _get_collection
 
 
-def _parent_chunks_only(chunks):
-    """仅保留父 chunk（chunk_id == parent_id）"""
-    return [c for c in chunks if c.chunk_id == c.parent_id]
+def _normalize_partition(p: str) -> str:
+    """Map unknown/legacy partition labels into warm for dashboard display."""
+    return p if p in ("hot", "warm", "cold") else "warm"
 
 
 @router.get("/chunks")
@@ -22,21 +22,23 @@ def list_chunks(
     offset: int = 0,
 ):
     col = _get_collection()
-    chunks = _parent_chunks_only(col.all_chunks())
+    chunks = col.all_chunks(children_only=True)
     if dept_id:
         chunks = [c for c in chunks if c.dept_id == dept_id]
     if partition:
-        chunks = [c for c in chunks if c.partition.value == partition]
+        chunks = [c for c in chunks if _normalize_partition(c.partition.value) == partition]
     page = chunks[offset : offset + limit]
     return {
         "items": [
             {
                 "chunk_id": c.chunk_id,
+                "parent_id": c.parent_id,
                 "content_preview": c.content[:200] + "..." if len(c.content) > 200 else c.content,
                 "visit_count": c.visit_count,
                 "like_count": c.like_count,
                 "vitality_score": c.vitality_score,
-                "partition": c.partition.value,
+                "partition": _normalize_partition(c.partition.value),
+                "last_active_ts": c.last_active_ts,
                 "dept_id": c.dept_id,
                 "access_tags": c.access_tags,
                 "doc_source": c.doc_source,
@@ -99,12 +101,11 @@ def set_vitality(req: VitalityRequest):
 
 @router.get("/stats")
 def partition_stats():
-    """分区统计：仅按父 chunk 计数"""
+    """分区统计：按子 chunk 计数"""
     col = _get_collection()
-    parents = _parent_chunks_only(col.all_chunks())
+    children = col.all_chunks(children_only=True)
     counts = {"hot": 0, "warm": 0, "cold": 0}
-    for c in parents:
-        p = c.partition.value
-        if p in counts:
-            counts[p] += 1
+    for c in children:
+        p = _normalize_partition(c.partition.value)
+        counts[p] += 1
     return counts

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 class VitalityConfig:
     # --- Thermodynamic parameters ---
     T: float = 1.0              # System temperature: reflects query activity pressure
-    decay_factor: float = 0.95  # Per-day exponential decay (forgetting rate)
+    decay_factor: float = 0.99  # Per-day exponential decay; half-life ≈ 69 days
 
     # --- Score weighting ---
     w_visit: float = 1.0        # Weight for visit_count (search frequency)
@@ -23,19 +23,20 @@ class VitalityConfig:
     normalization_scale: float = 8.0
 
     # --- Partition migration thresholds (Brain-Pulse) ---
-    # Top N% of warm+cold → promote to hot
-    promote_percentile: float = 0.10
-    # Bottom N% of hot → demote to warm/cold
-    demote_percentile: float = 0.20
-    # Threshold below which a demoted chunk goes directly to cold (not warm)
+    # Score >= promote_threshold → promote to hot
+    promote_threshold: float = 0.60
+    # Score < demote_threshold → demote out of hot (to warm or cold)
+    demote_threshold: float = 0.40
+    # Score < cold_cutoff → demote directly to cold (not warm)
     cold_cutoff: float = 0.15
 
     # --- Cascade search circuit-breaker scores ---
     hot_circuit_breaker: float = 0.90
     warm_circuit_breaker: float = 0.70
 
-    # --- Initial vitality for newly ingested chunks (set by ETL colleague) ---
-    initial_vitality: float = 0.50
+    # --- Base vitality for newly ingested / zero-activity chunks ---
+    # Blended into score: base_score * time_decay + (1-base_score) * formula
+    base_score: float = 0.30
 
 
 # --- Milvus connection (from env) ---

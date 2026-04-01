@@ -17,5 +17,8 @@ openai>=1.0.0
 # CrewAI Agent 编排（可选，USE_CREWAI=1 时启用）
 crewai>=0.80.0
 
+# 定时任务调度
+APScheduler>=3.10.0
+
 # 开发/测试
 pytest>=7.0.0

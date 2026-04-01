@@ -47,7 +47,7 @@ def admin_force_move(collection: CollectionType, chunk_id: str, target_partition
 
 
 def _admin_force_move(collection: CollectionType, chunk_id: str, target_partition: str) -> None:
-    """移入目标分区。若为父 chunk，则同时迁移其所有子 chunk。"""
+    """移入目标分区（仅操作单条 chunk）。"""
     chunk = collection.get_chunk(chunk_id)
     if chunk is None:
         raise KeyError(f"chunk_id={chunk_id} not found")
@@ -55,10 +55,6 @@ def _admin_force_move(collection: CollectionType, chunk_id: str, target_partitio
     if src_partition == target_partition:
         return
     collection.migrate(chunk, target_partition)
-    if chunk.chunk_id == chunk.parent_id:
-        for c in collection.all_chunks():
-            if c.parent_id == chunk_id and c.chunk_id != chunk_id:
-                collection.migrate(c, target_partition)
 
 
 def admin_set_vitality(collection: CollectionType, chunk_id: str, vitality: float) -> None:

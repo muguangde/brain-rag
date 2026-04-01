@@ -113,8 +113,8 @@ def demo_brain_pulse(col: MockMilvusCollection) -> None:
     before_chunks = {c.chunk_id: c.partition.value for c in col.all_chunks()}
     cfg = VitalityConfig()
     print(f"\n  Config: decay_factor={cfg.decay_factor}, T={cfg.T}, "
-          f"promote_top={cfg.promote_percentile*100:.0f}%, "
-          f"demote_bottom={cfg.demote_percentile*100:.0f}%\n")
+          f"promote_threshold={cfg.promote_threshold}, "
+          f"demote_threshold={cfg.demote_threshold}\n")
     report = brain_pulse_nightly_task(col, cfg)
     after = col.stats()
     after_chunks = {c.chunk_id: c.partition.value for c in col.all_chunks()}

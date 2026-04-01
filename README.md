@@ -339,12 +339,87 @@ brain-rag/
 ## Brain-Pulse 定时任务
 
 ```bash
-# 单次执行记忆重组
-python scheduler.py
-
-# 配置 crontab（每天凌晨 2 点）
-0 2 * * * cd /path/to/brain-rag && .venv/bin/python scheduler.py
+# 单次执行记忆重组（默认读取 BRAIN_PULSE_USE_MOCK）
+.venv/bin/python scheduler.py
 ```
+
+### 运行模式
+
+- **立即执行一次**：`scheduler.py`（不带 `--schedule`）
+- **进程内定时调度**：`scheduler.py --schedule`（默认每天 `02:00`）
+- 生产环境建议设置：`BRAIN_PULSE_USE_MOCK=0`
+
+### 后台启动（SSH 断开后继续运行）
+
+```bash
+cd /opt/project/brain-rag
+nohup env BRAIN_PULSE_USE_MOCK=0 .venv/bin/python -c "from scheduler import schedule_daily; schedule_daily(2, 0)" > logs/scheduler.daemon.log 2>&1 &
+```
+
+查看状态与日志：
+
+```bash
+ps -ef | grep "schedule_daily(2, 0)" | grep -v grep
+tail -f /opt/project/brain-rag/logs/scheduler.daemon.log
+```
+
+停止该后台调度：
+
+```bash
+pkill -f "from scheduler import schedule_daily; schedule_daily(2, 0)"
+```
+
+### 使用 crontab（推荐，系统级定时）
+
+```bash
+crontab -e
+```
+
+添加一行（每天凌晨 2 点）：
+
+```cron
+0 2 * * * cd /opt/project/brain-rag && BRAIN_PULSE_USE_MOCK=0 /opt/project/brain-rag/.venv/bin/python scheduler.py >> /opt/project/brain-rag/logs/cron_brain_pulse.log 2>&1
+```
+
+> `crontab` 方式不依赖当前 SSH 会话；服务器重启后也会继续按计划触发。
+
+---
+
+## Brain-Pulse E2E 测试脚本（真实 Milvus）
+
+脚本：`scripts/test_brain_pulse_e2e.py`
+
+用途：将测试文档写入 `.env` 指定的真实 collection（默认 `brain_rag_test_v2`），执行夜间迁移并验证，最后清理测试数据。
+
+### 分段执行（推荐）
+
+```bash
+# 1) 清理旧测试数据（若存在）
+.venv/bin/python scripts/test_brain_pulse_e2e.py clean
+
+# 2) 入库测试文档 + 注入活跃度 + 构造初始分区
+.venv/bin/python scripts/test_brain_pulse_e2e.py ingest
+
+# 3) 执行一次真实迁移任务并打印迁移前后结果
+.venv/bin/python scripts/test_brain_pulse_e2e.py run
+```
+
+### 一键全流程
+
+```bash
+.venv/bin/python scripts/test_brain_pulse_e2e.py all
+```
+
+### 可选参数
+
+```bash
+.venv/bin/python scripts/test_brain_pulse_e2e.py ingest --doc data/output/brain_pulse_test_mock.md
+```
+
+### 结果查看
+
+- 控制台会输出测试子 chunk 的迁移前后状态表
+- 夜间任务详细日志：`logs/brain_pulse.log`
 
 ---
 

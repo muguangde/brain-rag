@@ -40,6 +40,9 @@ class Chunk:
     source_type: str = "text"  # "text" | "pdf"
     doc_source: str = ""       # 源文件名
 
+    # is_parent=True 表示父 chunk（仅存内容提供上下文），不参与检索/反馈/迁移
+    is_parent: bool = False
+
     def to_dict(self) -> dict:
         return {
             "chunk_id": self.chunk_id,
@@ -57,6 +60,7 @@ class Chunk:
             "created_at": self.created_at,
             "source_type": self.source_type,
             "doc_source": self.doc_source,
+            "is_parent": self.is_parent,
         }
 
     @staticmethod
@@ -67,8 +71,9 @@ class Chunk:
 @dataclass
 class MigrationReport:
     """Summary produced by each Brain-Pulse run."""
-    promoted: int = 0       # chunks moved up (cold/warm → hot)
-    demoted_to_warm: int = 0
-    demoted_to_cold: int = 0
+    promoted: int = 0          # cold/warm → hot
+    demoted_to_warm: int = 0   # hot → warm
+    demoted_to_cold: int = 0   # hot → cold
+    sunk_to_cold: int = 0      # warm → cold
     score_updated: int = 0
     partition_snapshot: dict = field(default_factory=dict)  # {hot: N, warm: N, cold: N}
