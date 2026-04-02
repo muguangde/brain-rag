@@ -20,5 +20,10 @@ crewai>=0.80.0
 # 定时任务调度
 APScheduler>=3.10.0
 
+# Redis 热点缓存 + BM25 匹配
+redis>=5.0.0
+rank-bm25>=0.2.2
+jieba>=0.42.1
+
 # 开发/测试
 pytest>=7.0.0

@@ -195,6 +195,7 @@ def orchestrate_query(
         else f"tr_{uuid.uuid4().hex[:12]}_{int(time.time()*1000)}"
     )
 
+    logger.info("=" * 72)
     logger.info(
         "rag_query_start trace_id=%s user_id=%s query=%s",
         trace_id, user_id, user_query[:80],
@@ -223,6 +224,22 @@ def orchestrate_query(
     perm = USER_PERMISSIONS.get(user_id, USER_PERMISSIONS["default"])
     if TRACE_AVAILABLE:
         log_guard_pre(trace_id, user_id, perm["dept_id"], perm["access_tags"], expr or "(no filter)")
+
+    # 2.5 Redis QA 缓存命中检查
+    try:
+        from store.redis_store import match_qa_bm25
+        cache_hit = match_qa_bm25(user_query, threshold=VitalityConfig().qa_cache_bm25_threshold)
+        if cache_hit:
+            qa_id, cached_answer, cached_sources, cached_confidence, bm25_score = cache_hit
+            logger.info("qa_cache_hit trace_id=%s qa_id=%s bm25=%.2f", trace_id, qa_id, bm25_score)
+            return QueryResponse(
+                answer=cached_answer,
+                trace_id=trace_id,
+                sources=cached_sources,
+                confidence=cached_confidence,
+            )
+    except Exception as e:
+        logger.warning("qa_cache check failed: %s, fallback to retrieval", e)
 
     # 3. Retrieval：多路查询，合并去重
     t_query_start = time.perf_counter()

@@ -38,6 +38,9 @@ class VitalityConfig:
     # Blended into score: base_score * time_decay + (1-base_score) * formula
     base_score: float = 0.30
 
+    # --- QA Cache BM25 matching ---
+    qa_cache_bm25_threshold: float = 0.25
+
 
 # --- Milvus connection (from env) ---
 # 主动加载 .env，确保在模块级变量赋值前环境变量已就绪
@@ -53,3 +56,10 @@ MILVUS_PORT: int = int(os.environ.get("MILVUS_PORT", "19530"))
 MILVUS_COLLECTION: str = os.environ.get("MILVUS_COLLECTION", "brain_rag_test")
 MILVUS_USER: str = os.environ.get("MILVUS_USER", "")
 MILVUS_PASSWORD: str = os.environ.get("MILVUS_PASSWORD", "")
+
+# --- Redis connection (from env) ---
+REDIS_HOST: str = os.environ.get("REDIS_HOST", "127.0.0.1")
+REDIS_PORT: int = int(os.environ.get("REDIS_PORT", "6379"))
+REDIS_PASSWORD: str = os.environ.get("REDIS_PASSWORD", "")
+REDIS_DB: int = int(os.environ.get("REDIS_DB", "0"))
+QA_CACHE_TTL: int = int(os.environ.get("QA_CACHE_TTL", "604800"))
