@@ -14,6 +14,8 @@ from retrieval.cascade import ChunkResult, cascade_search
 
 logger = logging.getLogger(__name__)
 
+MIN_RERANK_SCORE_FOR_SYNTHESIS = 0.4
+
 try:
     from logging_ import (
         generate_trace_id,
@@ -185,6 +187,7 @@ def orchestrate_query(
     search_cold: bool = False,
     use_rerank: bool = True,
     use_llm_synthesis: bool = True,
+    skip_qa_cache: bool = False,
 ) -> QueryResponse:
     """
     全链路 RAG：Intent -> Guard -> Retrieval -> Rerank -> Synthesis。
@@ -226,20 +229,23 @@ def orchestrate_query(
         log_guard_pre(trace_id, user_id, perm["dept_id"], perm["access_tags"], expr or "(no filter)")
 
     # 2.5 Redis QA 缓存命中检查
-    try:
-        from store.redis_store import match_qa_bm25
-        cache_hit = match_qa_bm25(user_query, threshold=VitalityConfig().qa_cache_bm25_threshold)
-        if cache_hit:
-            qa_id, cached_answer, cached_sources, cached_confidence, bm25_score = cache_hit
-            logger.info("qa_cache_hit trace_id=%s qa_id=%s bm25=%.2f", trace_id, qa_id, bm25_score)
-            return QueryResponse(
-                answer=cached_answer,
-                trace_id=trace_id,
-                sources=cached_sources,
-                confidence=cached_confidence,
-            )
-    except Exception as e:
-        logger.warning("qa_cache check failed: %s, fallback to retrieval", e)
+    if skip_qa_cache:
+        logger.info("qa_cache skipped trace_id=%s (skip_qa_cache=True)", trace_id)
+    else:
+        try:
+            from store.redis_store import match_qa_bm25
+            cache_hit = match_qa_bm25(user_query, threshold=VitalityConfig().qa_cache_bm25_threshold)
+            if cache_hit:
+                qa_id, cached_answer, cached_sources, cached_confidence, bm25_score = cache_hit
+                logger.info("qa_cache_hit trace_id=%s qa_id=%s bm25=%.2f", trace_id, qa_id, bm25_score)
+                return QueryResponse(
+                    answer=cached_answer,
+                    trace_id=trace_id,
+                    sources=cached_sources,
+                    confidence=cached_confidence,
+                )
+        except Exception as e:
+            logger.warning("qa_cache check failed: %s, fallback to retrieval", e)
 
     # 3. Retrieval：多路查询，合并去重
     t_query_start = time.perf_counter()
@@ -312,7 +318,20 @@ def orchestrate_query(
         "rag_dedup_by_parent trace_id=%s before=%d after=%d",
         trace_id, len(results), len(dedup_results),
     )
-    results = dedup_results
+    # 4.2 对送入 LLM / 返回 source 的结果做最低分过滤，避免低相关噪声干扰回答。
+    filtered_results = [r for r in dedup_results if r.score >= MIN_RERANK_SCORE_FOR_SYNTHESIS]
+    if not filtered_results and dedup_results:
+        filtered_results = [dedup_results[0]]
+        logger.info(
+            "rag_synthesis_filter trace_id=%s threshold=%.2f kept=0 fallback_top1=%s",
+            trace_id, MIN_RERANK_SCORE_FOR_SYNTHESIS, dedup_results[0].chunk_id[:8],
+        )
+    else:
+        logger.info(
+            "rag_synthesis_filter trace_id=%s threshold=%.2f before=%d after=%d",
+            trace_id, MIN_RERANK_SCORE_FOR_SYNTHESIS, len(dedup_results), len(filtered_results),
+        )
+    results = filtered_results
 
     # 5. 记录访问（parent + child 都记，异步执行不阻塞主链路）
     # parent 和 child 在 Milvus 中是独立的行，各自有独立的 visit_count，

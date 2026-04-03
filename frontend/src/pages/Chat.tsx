@@ -28,16 +28,16 @@ export default function Chat() {
   const [sources, setSources] = useState<Source[]>([])
   const [traceId, setTraceId] = useState('')
   const [confidence, setConfidence] = useState(0)
-  const [likedIds, setLikedIds] = useState<Set<string>>(new Set())
-  const [dislikedIds, setDislikedIds] = useState<Set<string>>(new Set())
+  const [answerLiked, setAnswerLiked] = useState(false)
+  const [answerDisliked, setAnswerDisliked] = useState(false)
 
   const handleQuery = async () => {
     if (!query.trim()) return
     setLoading(true)
     setAnswer('')
     setSources([])
-    setLikedIds(new Set())
-    setDislikedIds(new Set())
+    setAnswerLiked(false)
+    setAnswerDisliked(false)
     try {
       const { data } = await axios.post<QueryResponse>('/api/query', {
         query: query.trim(),
@@ -56,11 +56,20 @@ export default function Chat() {
     }
   }
 
-  const handleFeedback = async (chunkId: string, positive: boolean) => {
+  const handleAnswerFeedback = async (positive: boolean) => {
+    if (sources.length === 0) return
+    if ((positive && answerLiked) || (!positive && answerDisliked)) return
     try {
-      await axios.post('/api/feedback', { chunk_id: chunkId, positive })
-      setLikedIds((prev) => (positive ? new Set(prev).add(chunkId) : new Set([...prev].filter((id) => id !== chunkId))))
-      setDislikedIds((prev) => (!positive ? new Set(prev).add(chunkId) : new Set([...prev].filter((id) => id !== chunkId))))
+      await axios.post('/api/feedback/answer', {
+        positive,
+        chunks: sources.map((s) => ({
+          chunk_id: s.chunk_id,
+          parent_id: s.parent_id || '',
+          score: s.score,
+        })),
+      })
+      setAnswerLiked(positive)
+      setAnswerDisliked(!positive)
       message.success(positive ? '已点赞' : '已点踩')
     } catch {
       message.error('操作失败')
@@ -101,7 +110,33 @@ export default function Chat() {
 
         {answer && (
           <>
-            <Card size="small" title="回答" style={{ marginBottom: 16 }}>
+            <Card
+              size="small"
+              title="回答"
+              style={{ marginBottom: 16 }}
+              extra={
+                <Space>
+                  <Button
+                    type="text"
+                    icon={answerLiked ? <LikeFilled /> : <LikeOutlined />}
+                    style={{
+                      color: answerLiked ? '#faad14' : undefined,
+                      transition: 'color 0.2s ease',
+                    }}
+                    onClick={() => handleAnswerFeedback(true)}
+                  />
+                  <Button
+                    type="text"
+                    icon={answerDisliked ? <DislikeFilled /> : <DislikeOutlined />}
+                    style={{
+                      color: answerDisliked ? '#ff4d4f' : undefined,
+                      transition: 'color 0.2s ease',
+                    }}
+                    onClick={() => handleAnswerFeedback(false)}
+                  />
+                </Space>
+              }
+            >
               <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{answer}</pre>
               <div style={{ marginTop: 8 }}>
                 <Tag>综合置信度: {(confidence * 100).toFixed(0)}%</Tag>
@@ -114,30 +149,7 @@ export default function Chat() {
                 size="small"
                 dataSource={sources}
                 renderItem={(s) => (
-                  <List.Item
-                    actions={[
-                      <Button
-                        key="like"
-                        type="text"
-                        icon={likedIds.has(s.chunk_id) ? <LikeFilled /> : <LikeOutlined />}
-                        style={{
-                          color: likedIds.has(s.chunk_id) ? '#faad14' : undefined,
-                          transition: 'color 0.2s ease',
-                        }}
-                        onClick={() => handleFeedback(s.chunk_id, true)}
-                      />,
-                      <Button
-                        key="dislike"
-                        type="text"
-                        icon={dislikedIds.has(s.chunk_id) ? <DislikeFilled /> : <DislikeOutlined />}
-                        style={{
-                          color: dislikedIds.has(s.chunk_id) ? '#ff4d4f' : undefined,
-                          transition: 'color 0.2s ease',
-                        }}
-                        onClick={() => handleFeedback(s.chunk_id, false)}
-                      />,
-                    ]}
-                  >
+                  <List.Item>
                     <List.Item.Meta
                       description={
                         <Space wrap>

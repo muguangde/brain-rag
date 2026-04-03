@@ -27,8 +27,8 @@ class Chunk:
 
     # Thermodynamic state fields
     visit_count: int = 0
-    like_count: int = 0
-    dislike_count: int = 0
+    like_count: float = 0.0
+    dislike_count: float = 0.0
     vitality_score: float = 0.5
     partition: Partition = Partition.WARM
 

@@ -39,7 +39,8 @@ class VitalityConfig:
     base_score: float = 0.30
 
     # --- QA Cache BM25 matching ---
-    qa_cache_bm25_threshold: float = 0.25
+    # 0.25 太宽松，导致大量不相关问题误命中缓存；提高到 0.55 减少 false positive
+    qa_cache_bm25_threshold: float = 0.55
 
 
 # --- Milvus connection (from env) ---
