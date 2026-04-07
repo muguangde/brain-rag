@@ -11,6 +11,7 @@ interface Source {
   dept_id: string
   vitality_score?: number
   doc_source?: string
+  content?: string
   parent_content?: string
 }
 
@@ -156,6 +157,20 @@ export default function Chat() {
                           <Tag color={s.partition === 'hot' ? 'red' : s.partition === 'warm' ? 'orange' : 'blue'}>
                             {s.partition.toUpperCase()}
                           </Tag>
+                          {s.content && (
+                            <Tooltip
+                              title={
+                                <div style={{ maxWidth: 500, maxHeight: 300, overflowY: 'auto', whiteSpace: 'pre-wrap', fontSize: 12 }}>
+                                  {s.content}
+                                </div>
+                              }
+                              overlayStyle={{ maxWidth: 520 }}
+                            >
+                              <Tag color="cyan" style={{ cursor: 'pointer' }}>
+                                🔍 命中片段
+                              </Tag>
+                            </Tooltip>
+                          )}
                           {s.doc_source && (
                             <Tooltip
                               title={
