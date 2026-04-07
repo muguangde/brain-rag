@@ -61,25 +61,46 @@ logger = logging.getLogger("rag_eval")
 def parse_args():
     parser = argparse.ArgumentParser(description="RAG 评估 (ragas)")
     parser.add_argument(
-        "--cases", default="all", choices=["all", "handbook", "patent", "aiqf"],
+        "--cases", default="all",
+        choices=["all", "handbook", "patent", "aiqf",
+                 "med", "rag-med", "clin-agent", "prompt-pill",
+                 "ai-06", "ai-pv", "ich-gcp", "nmpa-gcp", "gcp-faq", "pv",
+                 "med3"],
         help="评估哪组测试用例 (default: all)",
     )
     parser.add_argument("--limit", type=int, default=0, help="只取前 N 题 (0=全部)")
     parser.add_argument("--top-k", type=int, default=5, help="检索 top_k (default: 5)")
     parser.add_argument("--no-llm-synthesis", action="store_true", help="不走 LLM 合成答案")
+    parser.add_argument("--exclude-compound", action="store_true",
+                        help="排除 needs_decomposition=True 的复合问题")
     return parser.parse_args()
 
 
-def load_cases(group: str, limit: int):
+def load_cases(group: str, limit: int, exclude_compound: bool = False):
     from dataset import HANDBOOK_CASES, PATENT_CASES, AIQF_CASES, ALL_CASES
+    from dataset2 import ALL_MED_CASES, get_cases_by_prefix
+    from dataset3 import ALL_MED_CASES_V3
 
     mapping = {
         "all": ALL_CASES,
         "handbook": HANDBOOK_CASES,
         "patent": PATENT_CASES,
         "aiqf": AIQF_CASES,
+        "med": ALL_MED_CASES,
+        "rag-med":     get_cases_by_prefix("RAG-MED"),
+        "clin-agent":  get_cases_by_prefix("CLIN-AGENT"),
+        "prompt-pill": get_cases_by_prefix("PROMPT-PILL"),
+        "ai-06":       get_cases_by_prefix("AI-06"),
+        "ai-pv":       get_cases_by_prefix("AI-PV"),
+        "ich-gcp":     get_cases_by_prefix("ICH-GCP"),
+        "nmpa-gcp":    get_cases_by_prefix("NMPA-GCP"),
+        "gcp-faq":     get_cases_by_prefix("GCP-FAQ"),
+        "pv":          get_cases_by_prefix("PV-"),
+        "med3": ALL_MED_CASES_V3,
     }
     cases = mapping[group]
+    if exclude_compound:
+        cases = [c for c in cases if not getattr(c, "needs_decomposition", False)]
     if limit > 0:
         cases = cases[:limit]
     return cases
@@ -99,7 +120,7 @@ def main():
     logger.info("Milvus stats: %s  total=%d", stats, sum(stats.values()))
 
     # 2. 加载测试用例
-    cases = load_cases(args.cases, args.limit)
+    cases = load_cases(args.cases, args.limit, exclude_compound=args.exclude_compound)
     use_llm = not args.no_llm_synthesis
     logger.info("评估配置: cases=%s(%d题) top_k=%d llm_synthesis=%s", args.cases, len(cases), args.top_k, use_llm)
     for c in cases:

@@ -1,6 +1,7 @@
 """BGE-Reranker-v2-M3 精排：对 cascade 召回的 chunk 按相关性重新排序。"""
 import logging
 import os
+import threading
 from pathlib import Path
 from typing import List
 
@@ -16,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 _RERANKER_MODEL_ID = "BAAI/bge-reranker-v2-m3"
 _reranker = None
+_reranker_lock = threading.Lock()
 
 
 def _resolve_reranker_path() -> str:
@@ -62,7 +64,6 @@ def rerank(query: str, results: List[ChunkResult], top_k: int = 5) -> List[Chunk
         return results[:top_k]
 
     try:
-        # 优先用 parent_content 做精排，语义更完整；子 chunk 内容作为兜底
         pairs = [[query, r.chunk.parent_content or r.content] for r in results]
         logger.info(
             "rerank_input query=%r pairs=%d pair_lens=%s",
@@ -70,7 +71,10 @@ def rerank(query: str, results: List[ChunkResult], top_k: int = 5) -> List[Chunk
             len(pairs),
             [len(p[1]) for p in pairs],
         )
-        scores = model.compute_score(pairs, normalize=True)
+        # FlagReranker 底层 PyTorch 模型不是线程安全的，
+        # 子问题并发 rerank 时需要串行化 compute_score 调用。
+        with _reranker_lock:
+            scores = model.compute_score(pairs, normalize=True)
         if not isinstance(scores, list):
             scores = [float(scores)]
         ranked = sorted(

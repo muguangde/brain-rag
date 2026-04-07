@@ -1,6 +1,7 @@
 """BGE-M3 embedding：稠密向量 + 稀疏向量，支持中英文多语言。"""
 import logging
 import os
+import threading
 from pathlib import Path
 from typing import Dict, List, Any
 
@@ -15,6 +16,7 @@ logger = logging.getLogger(__name__)
 DENSE_DIM = 1024
 _MODEL_ID = "BAAI/bge-m3"
 _model = None
+_encode_lock = threading.Lock()
 
 
 def _resolve_model_path() -> str:
@@ -32,19 +34,24 @@ def _get_model():
     global _model
     if _model is not None:
         return _model
-    try:
-        import torch
-        from FlagEmbedding import BGEM3FlagModel
-        model_path = _resolve_model_path()
-        logger.info("正在加载 embedding 模型 %s ...", model_path)
-        use_cuda = torch.cuda.is_available()
-        device = "cuda" if use_cuda else "cpu"
-        _model = BGEM3FlagModel(model_path, use_fp16=use_cuda, device=device)
-        logger.info("BAAI/bge-m3 加载成功 (device=%s)", device)
-        return _model
-    except Exception as e:
-        logger.warning("FlagEmbedding (BGEM3FlagModel) 不可用: %s", e)
-        return None
+    with _encode_lock:
+        if _model is not None:
+            return _model
+        try:
+            import torch
+            from FlagEmbedding import BGEM3FlagModel
+            model_path = _resolve_model_path()
+            logger.info("正在加载 embedding 模型 %s ...", model_path)
+            use_cuda = torch.cuda.is_available()
+            device = "cuda" if use_cuda else "cpu"
+            m = BGEM3FlagModel(model_path, use_fp16=use_cuda, device=device)
+            m.encode(["warmup"], batch_size=1, max_length=32, return_dense=True, return_sparse=True)
+            _model = m
+            logger.info("BAAI/bge-m3 加载成功 (device=%s, warmup done)", device)
+            return _model
+        except Exception as e:
+            logger.warning("FlagEmbedding (BGEM3FlagModel) 不可用: %s", e)
+            return None
 
 
 def encode(texts: List[str]) -> Dict[str, Any]:
@@ -61,7 +68,8 @@ def encode(texts: List[str]) -> Dict[str, Any]:
             "dense_vecs": [[0.0] * DENSE_DIM for _ in texts],
             "lexical_weights": [{} for _ in texts],
         }
-    result = model.encode(texts, batch_size=32, max_length=8192, return_dense=True, return_sparse=True)
+    with _encode_lock:
+        result = model.encode(texts, batch_size=32, max_length=8192, return_dense=True, return_sparse=True)
     dense_vecs = [list(v) for v in result["dense_vecs"]]
     lexical_weights = result.get("lexical_weights", [{} for _ in texts])
     logger.debug("encode: %d 条文本 -> dense %d 维 + sparse", len(texts), DENSE_DIM)

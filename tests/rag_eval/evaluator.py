@@ -18,7 +18,7 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 
-MIN_RERANK_SCORE = 0.6  # rerank 分数低于此值的 source 不进入 ragas 评估
+MIN_RERANK_SCORE = 0.4  # 与主链路保持一致：过低分数不进入 ragas 评估
 
 
 def collect_rag_samples(
@@ -54,6 +54,7 @@ def collect_rag_samples(
                 search_cold=search_cold,
                 use_rerank=True,
                 use_llm_synthesis=use_llm_synthesis,
+                skip_qa_cache=True,
             )
             answer = resp.answer
             # 只保留 rerank 分数 >= MIN_RERANK_SCORE 的 source
