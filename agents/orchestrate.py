@@ -13,6 +13,9 @@ from typing import Dict, List, Optional, Tuple
 
 from core.config import INTENT_MODEL, VitalityConfig
 from retrieval.cascade import ChunkResult, cascade_search
+from agents.guard import (
+    USER_PERMISSIONS, get_perm, guard_build_expr, apply_access_guard,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,15 +32,6 @@ try:
     TRACE_AVAILABLE = True
 except ImportError:
     TRACE_AVAILABLE = False
-
-
-# 用户权限映射：dept_id="*" 表示不过滤，可查所有分区
-USER_PERMISSIONS: Dict[str, dict] = {
-    "default": {"dept_id": "*", "access_tags": ["public"]},
-}
-for _dept in ("research", "hr", "it", "legal", "ops", "admin", "product"):
-    if _dept not in USER_PERMISSIONS:
-        USER_PERMISSIONS[_dept] = {"dept_id": _dept, "access_tags": [_dept, "public"]}
 
 
 @dataclass
@@ -340,19 +334,6 @@ def _answer_general_direct(query: str) -> tuple:
 
 
 # ---------------------------------------------------------------------------
-# Guard Agent
-# ---------------------------------------------------------------------------
-
-def _guard_build_expr(user_id: str) -> Optional[str]:
-    """Guard Agent：根据 user_id 构建 Milvus 过滤表达式。dept_id=* 表示不过滤。"""
-    perm = USER_PERMISSIONS.get(user_id, USER_PERMISSIONS["default"])
-    dept = perm["dept_id"]
-    if dept == "*" or not dept:
-        return None
-    return f'dept_id == "{dept}"'
-
-
-# ---------------------------------------------------------------------------
 # 单路 RAG 管道（可复用：主管道 / 子问题管道）
 # ---------------------------------------------------------------------------
 
@@ -472,6 +453,7 @@ def _run_sub_query_pipeline(
             "partition": r.partition,
             "score": r.score,
             "dept_id": r.chunk.dept_id,
+            "access_tags": r.chunk.access_tags,
             "vitality_score": r.chunk.vitality_score,
             "doc_source": r.chunk.doc_source,
             "content": r.content,
@@ -627,8 +609,8 @@ def orchestrate_query(
         )
 
     # 3. Guard：构建权限过滤
-    expr = _guard_build_expr(user_id)
-    perm = USER_PERMISSIONS.get(user_id, USER_PERMISSIONS["default"])
+    expr = guard_build_expr(user_id)
+    perm = get_perm(user_id)
     if TRACE_AVAILABLE:
         log_guard_pre(trace_id, user_id, perm["dept_id"], perm["access_tags"], expr or "(no filter)")
 
@@ -705,6 +687,10 @@ def orchestrate_query(
             chunk_ids = [s["chunk_id"] for s in merged_sources]
             log_synthesis(trace_id, chunk_ids, None, final_answer[:200])
 
+        final_answer, merged_sources, confidence = apply_access_guard(
+            final_answer, merged_sources, confidence, user_id,
+        )
+
         total_ms = (time.perf_counter() - t_query_start) * 1000
         logger.info(
             "rag_query_done trace_id=%s mode=decompose answer_len=%d sources=%d total_ms=%.0f",
@@ -747,6 +733,10 @@ def orchestrate_query(
                 circuit_breaker_hit=False,
             )
             log_synthesis(trace_id, chunk_ids, None, answer[:200])
+
+        answer, sources, confidence = apply_access_guard(
+            answer, sources, confidence, user_id,
+        )
 
         total_ms = (time.perf_counter() - t_query_start) * 1000
         logger.info(
