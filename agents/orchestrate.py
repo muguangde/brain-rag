@@ -7,10 +7,11 @@ import logging
 import os
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from core.config import VitalityConfig
+from core.config import INTENT_MODEL, VitalityConfig
 from retrieval.cascade import ChunkResult, cascade_search
 
 logger = logging.getLogger(__name__)
@@ -74,10 +75,11 @@ HYDE_SYSTEM = (
     "风格模仿正式学术/企业文档，用于向量检索。只输出假设性回答，不要添加其他说明。"
 )
 
-STEPBACK_SYSTEM = (
-    "你是一个查询改写助手。请将用户的具体问题改写为一个更宏观、更抽象的背景问题，"
-    "用于在知识库中检索更广泛的背景资料。只输出改写后的问题，不要添加说明。"
-)
+# stepback 暂时禁用：当前模型对此类问题识别不稳定，待模型能力提升后恢复
+# STEPBACK_SYSTEM = (
+#     "你是一个查询改写助手。请将用户的具体问题改写为一个更宏观、更抽象的背景问题，"
+#     "用于在知识库中检索更广泛的背景资料。只输出改写后的问题，不要添加说明。"
+# )
 
 DECOMPOSE_SYSTEM = (
     "你是一个查询分析助手。请将用户的复合问题拆分为 2-4 个独立的子问题，"
@@ -155,7 +157,7 @@ def _classify_intent(query: str) -> dict:
     raw = _call_llm_simple(
         ROUTER_SYSTEM_PROMPT,
         f"用户问题：{query}",
-        model_override="qwen-plus",
+        model_override=INTENT_MODEL,
         temperature=0.1,
         max_tokens=64,
         trace_tag="intent_router",
@@ -195,7 +197,7 @@ def _hyde_generate(query: str) -> str:
     result = _call_llm_simple(
         HYDE_SYSTEM,
         query,
-        model_override="qwen-plus",
+        model_override=INTENT_MODEL,
         temperature=0.3,
         max_tokens=256,
         trace_tag="hyde_generate",
@@ -207,24 +209,25 @@ def _hyde_generate(query: str) -> str:
     return query
 
 
-def _step_back_generate(query: str) -> str:
-    """
-    Step-Back Prompting：生成更宏观的背景问题。
-    失败时返回原 query。
-    """
-    result = _call_llm_simple(
-        STEPBACK_SYSTEM,
-        query,
-        model_override="qwen-plus",
-        temperature=0.3,
-        max_tokens=128,
-        trace_tag="stepback_generate",
-    )
-    if result:
-        logger.info("stepback_generate_result query=%.80s stepback_len=%d", query, len(result))
-        return result
-    logger.info("stepback_generate_fallback query=%.80s reason=llm_failed", query)
-    return query
+# stepback 暂时禁用：当前模型对此类问题识别不稳定，待模型能力提升后恢复
+# def _step_back_generate(query: str) -> str:
+#     """
+#     Step-Back Prompting：生成更宏观的背景问题。
+#     失败时返回原 query。
+#     """
+#     result = _call_llm_simple(
+#         STEPBACK_SYSTEM,
+#         query,
+#         model_override=INTENT_MODEL,
+#         temperature=0.3,
+#         max_tokens=128,
+#         trace_tag="stepback_generate",
+#     )
+#     if result:
+#         logger.info("stepback_generate_result query=%.80s stepback_len=%d", query, len(result))
+#         return result
+#     logger.info("stepback_generate_fallback query=%.80s reason=llm_failed", query)
+#     return query
 
 
 def _decompose_subquestions(query: str) -> List[str]:
@@ -235,7 +238,7 @@ def _decompose_subquestions(query: str) -> List[str]:
     raw = _call_llm_simple(
         DECOMPOSE_SYSTEM,
         query,
-        model_override="qwen-plus",
+        model_override=INTENT_MODEL,
         temperature=0.3,
         max_tokens=512,
         trace_tag="decompose",
@@ -761,10 +764,12 @@ def orchestrate_query(
 # 辅助函数
 # ---------------------------------------------------------------------------
 
+_visit_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="visit_rec")
+
+
 def _async_record_visits(collection, sources: List[dict]):
     """异步记录访问（parent + child），不阻塞主链路。"""
     try:
-        import threading
         from evolve.realtime_updater import record_visit
         ids_to_record: set = set()
         for s in sources:
@@ -781,7 +786,7 @@ def _async_record_visits(collection, sources: List[dict]):
                 except Exception as _e:
                     logger.debug("record_visit async: %s", _e)
 
-        threading.Thread(target=_do_record, daemon=True).start()
+        _visit_executor.submit(_do_record)
     except Exception as e:
         logger.debug("record_visit setup: %s", e)
 

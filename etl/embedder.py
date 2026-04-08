@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 DENSE_DIM = 1024
 _MODEL_ID = "BAAI/bge-m3"
 _model = None
+_init_lock = threading.Lock()
 _encode_lock = threading.Lock()
 
 
@@ -34,7 +35,7 @@ def _get_model():
     global _model
     if _model is not None:
         return _model
-    with _encode_lock:
+    with _init_lock:
         if _model is not None:
             return _model
         try:
@@ -50,7 +51,7 @@ def _get_model():
             logger.info("BAAI/bge-m3 加载成功 (device=%s, warmup done)", device)
             return _model
         except Exception as e:
-            logger.warning("FlagEmbedding (BGEM3FlagModel) 不可用: %s", e)
+            logger.error("embedding 模型加载失败: %s", e)
             return None
 
 
@@ -63,11 +64,10 @@ def encode(texts: List[str]) -> Dict[str, Any]:
         return {"dense_vecs": [], "lexical_weights": []}
     model = _get_model()
     if model is None:
-        logger.warning("embedding 模型未加载，返回零向量占位（%d 条）", len(texts))
-        return {
-            "dense_vecs": [[0.0] * DENSE_DIM for _ in texts],
-            "lexical_weights": [{} for _ in texts],
-        }
+        raise RuntimeError(
+            "embedding 模型不可用，无法生成向量。"
+            "请检查模型文件是否存在、GPU 显存是否充足。"
+        )
     with _encode_lock:
         result = model.encode(texts, batch_size=32, max_length=8192, return_dense=True, return_sparse=True)
     dense_vecs = [list(v) for v in result["dense_vecs"]]
