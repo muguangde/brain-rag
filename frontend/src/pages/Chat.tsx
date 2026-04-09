@@ -22,7 +22,7 @@ interface QueryResponse {
   confidence: number
 }
 
-export default function Chat() {
+export default function Chat({ userId = 'default' }: { userId?: string }) {
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
   const [answer, setAnswer] = useState('')
@@ -42,7 +42,7 @@ export default function Chat() {
     try {
       const { data } = await axios.post<QueryResponse>('/api/query', {
         query: query.trim(),
-        user_id: 'default',
+        user_id: userId,
         top_k: 5,
       })
       setAnswer(data.answer)

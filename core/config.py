@@ -42,6 +42,10 @@ class VitalityConfig:
     # 0.25 太宽松，导致大量不相关问题误命中缓存；提高到 0.55 减少 false positive
     qa_cache_bm25_threshold: float = 0.55
 
+    # --- Intent Router / Query Enhancement 使用的轻量模型 ---
+    # 独立于 synthesis 主模型（QWEN_MODEL），可选更快更便宜的型号
+    intent_model: str = ""
+
 
 # --- Milvus connection (from env) ---
 # 主动加载 .env，确保在模块级变量赋值前环境变量已就绪
@@ -64,3 +68,6 @@ REDIS_PORT: int = int(os.environ.get("REDIS_PORT", "6379"))
 REDIS_PASSWORD: str = os.environ.get("REDIS_PASSWORD", "")
 REDIS_DB: int = int(os.environ.get("REDIS_DB", "0"))
 QA_CACHE_TTL: int = int(os.environ.get("QA_CACHE_TTL", "604800"))
+
+# --- Intent Router 轻量模型（from env, 独立于 QWEN_MODEL）---
+INTENT_MODEL: str = os.environ.get("INTENT_MODEL", "qwen-plus")

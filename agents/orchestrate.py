@@ -7,11 +7,15 @@ import logging
 import os
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from core.config import VitalityConfig
+from core.config import INTENT_MODEL, VitalityConfig
 from retrieval.cascade import ChunkResult, cascade_search
+from agents.guard import (
+    USER_PERMISSIONS, get_perm, guard_build_expr, apply_access_guard,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,15 +32,6 @@ try:
     TRACE_AVAILABLE = True
 except ImportError:
     TRACE_AVAILABLE = False
-
-
-# 用户权限映射：dept_id="*" 表示不过滤，可查所有分区
-USER_PERMISSIONS: Dict[str, dict] = {
-    "default": {"dept_id": "*", "access_tags": ["public"]},
-}
-for _dept in ("research", "hr", "it", "legal", "ops", "admin", "product"):
-    if _dept not in USER_PERMISSIONS:
-        USER_PERMISSIONS[_dept] = {"dept_id": _dept, "access_tags": [_dept, "public"]}
 
 
 @dataclass
@@ -74,10 +69,11 @@ HYDE_SYSTEM = (
     "风格模仿正式学术/企业文档，用于向量检索。只输出假设性回答，不要添加其他说明。"
 )
 
-STEPBACK_SYSTEM = (
-    "你是一个查询改写助手。请将用户的具体问题改写为一个更宏观、更抽象的背景问题，"
-    "用于在知识库中检索更广泛的背景资料。只输出改写后的问题，不要添加说明。"
-)
+# stepback 暂时禁用：当前模型对此类问题识别不稳定，待模型能力提升后恢复
+# STEPBACK_SYSTEM = (
+#     "你是一个查询改写助手。请将用户的具体问题改写为一个更宏观、更抽象的背景问题，"
+#     "用于在知识库中检索更广泛的背景资料。只输出改写后的问题，不要添加说明。"
+# )
 
 DECOMPOSE_SYSTEM = (
     "你是一个查询分析助手。请将用户的复合问题拆分为 2-4 个独立的子问题，"
@@ -155,7 +151,7 @@ def _classify_intent(query: str) -> dict:
     raw = _call_llm_simple(
         ROUTER_SYSTEM_PROMPT,
         f"用户问题：{query}",
-        model_override="qwen-plus",
+        model_override=INTENT_MODEL,
         temperature=0.1,
         max_tokens=64,
         trace_tag="intent_router",
@@ -195,7 +191,7 @@ def _hyde_generate(query: str) -> str:
     result = _call_llm_simple(
         HYDE_SYSTEM,
         query,
-        model_override="qwen-plus",
+        model_override=INTENT_MODEL,
         temperature=0.3,
         max_tokens=256,
         trace_tag="hyde_generate",
@@ -207,24 +203,25 @@ def _hyde_generate(query: str) -> str:
     return query
 
 
-def _step_back_generate(query: str) -> str:
-    """
-    Step-Back Prompting：生成更宏观的背景问题。
-    失败时返回原 query。
-    """
-    result = _call_llm_simple(
-        STEPBACK_SYSTEM,
-        query,
-        model_override="qwen-plus",
-        temperature=0.3,
-        max_tokens=128,
-        trace_tag="stepback_generate",
-    )
-    if result:
-        logger.info("stepback_generate_result query=%.80s stepback_len=%d", query, len(result))
-        return result
-    logger.info("stepback_generate_fallback query=%.80s reason=llm_failed", query)
-    return query
+# stepback 暂时禁用：当前模型对此类问题识别不稳定，待模型能力提升后恢复
+# def _step_back_generate(query: str) -> str:
+#     """
+#     Step-Back Prompting：生成更宏观的背景问题。
+#     失败时返回原 query。
+#     """
+#     result = _call_llm_simple(
+#         STEPBACK_SYSTEM,
+#         query,
+#         model_override=INTENT_MODEL,
+#         temperature=0.3,
+#         max_tokens=128,
+#         trace_tag="stepback_generate",
+#     )
+#     if result:
+#         logger.info("stepback_generate_result query=%.80s stepback_len=%d", query, len(result))
+#         return result
+#     logger.info("stepback_generate_fallback query=%.80s reason=llm_failed", query)
+#     return query
 
 
 def _decompose_subquestions(query: str) -> List[str]:
@@ -235,7 +232,7 @@ def _decompose_subquestions(query: str) -> List[str]:
     raw = _call_llm_simple(
         DECOMPOSE_SYSTEM,
         query,
-        model_override="qwen-plus",
+        model_override=INTENT_MODEL,
         temperature=0.3,
         max_tokens=512,
         trace_tag="decompose",
@@ -334,19 +331,6 @@ def _answer_general_direct(query: str) -> tuple:
         elapsed = (time.perf_counter() - t0) * 1000
         logger.warning("general_direct_failed query=%.80s error=%s elapsed_ms=%.0f", query, e, elapsed)
         return "抱歉，回答时出了点问题，请稍后再试。", 0.3
-
-
-# ---------------------------------------------------------------------------
-# Guard Agent
-# ---------------------------------------------------------------------------
-
-def _guard_build_expr(user_id: str) -> Optional[str]:
-    """Guard Agent：根据 user_id 构建 Milvus 过滤表达式。dept_id=* 表示不过滤。"""
-    perm = USER_PERMISSIONS.get(user_id, USER_PERMISSIONS["default"])
-    dept = perm["dept_id"]
-    if dept == "*" or not dept:
-        return None
-    return f'dept_id == "{dept}"'
 
 
 # ---------------------------------------------------------------------------
@@ -469,6 +453,7 @@ def _run_sub_query_pipeline(
             "partition": r.partition,
             "score": r.score,
             "dept_id": r.chunk.dept_id,
+            "access_tags": r.chunk.access_tags,
             "vitality_score": r.chunk.vitality_score,
             "doc_source": r.chunk.doc_source,
             "content": r.content,
@@ -624,8 +609,8 @@ def orchestrate_query(
         )
 
     # 3. Guard：构建权限过滤
-    expr = _guard_build_expr(user_id)
-    perm = USER_PERMISSIONS.get(user_id, USER_PERMISSIONS["default"])
+    expr = guard_build_expr(user_id)
+    perm = get_perm(user_id)
     if TRACE_AVAILABLE:
         log_guard_pre(trace_id, user_id, perm["dept_id"], perm["access_tags"], expr or "(no filter)")
 
@@ -702,6 +687,10 @@ def orchestrate_query(
             chunk_ids = [s["chunk_id"] for s in merged_sources]
             log_synthesis(trace_id, chunk_ids, None, final_answer[:200])
 
+        final_answer, merged_sources, confidence = apply_access_guard(
+            final_answer, merged_sources, confidence, user_id,
+        )
+
         total_ms = (time.perf_counter() - t_query_start) * 1000
         logger.info(
             "rag_query_done trace_id=%s mode=decompose answer_len=%d sources=%d total_ms=%.0f",
@@ -745,6 +734,10 @@ def orchestrate_query(
             )
             log_synthesis(trace_id, chunk_ids, None, answer[:200])
 
+        answer, sources, confidence = apply_access_guard(
+            answer, sources, confidence, user_id,
+        )
+
         total_ms = (time.perf_counter() - t_query_start) * 1000
         logger.info(
             "rag_query_done trace_id=%s mode=%s answer_len=%d sources=%d total_ms=%.0f",
@@ -761,10 +754,12 @@ def orchestrate_query(
 # 辅助函数
 # ---------------------------------------------------------------------------
 
+_visit_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="visit_rec")
+
+
 def _async_record_visits(collection, sources: List[dict]):
     """异步记录访问（parent + child），不阻塞主链路。"""
     try:
-        import threading
         from evolve.realtime_updater import record_visit
         ids_to_record: set = set()
         for s in sources:
@@ -781,7 +776,7 @@ def _async_record_visits(collection, sources: List[dict]):
                 except Exception as _e:
                     logger.debug("record_visit async: %s", _e)
 
-        threading.Thread(target=_do_record, daemon=True).start()
+        _visit_executor.submit(_do_record)
     except Exception as e:
         logger.debug("record_visit setup: %s", e)
 

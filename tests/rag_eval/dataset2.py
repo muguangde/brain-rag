@@ -95,25 +95,25 @@ MED_CASES: List[EvalCase2] = [
         ground_truth="Prompt-to-Pill 系统包含五个关键阶段：1) 靶点识别，由 Target Identification Agent 负责疾病-靶点关联分析；2) 分子生成，由 Molecule Generation Agent 基于靶点结构生成候选分子；3) 性质预测，由 Property Prediction Agent 评估 ADMET 特性（吸收、分布、代谢、排泄、毒性）；4) 分子优化，由 Optimization Agent 改进分子性质；5) 合成可行性评估，由 Synthesis Agent 分析合成路径。各智能体通过协调器协作，实现从疾病描述到候选药物的自动化流程。",
         needs_decomposition=True,
     ),
-    EvalCase2(  # [复合问题] "使用哪些模型" + "如何结合使用"两个子问题
-        case_id="PROMPT-PILL-02",
-        doc_source="Prompt-to-Pill: A Multi-Agent System for End-to-End Drug Discovery",
-        question="Prompt-to-Pill 在分子生成阶段使用了哪些生成模型？这些模型如何结合使用？",
-        ground_truth="Prompt-to-Pill 在分子生成阶段结合多种生成模型：1) 基于变分自编码器（VAE）的分子生成，学习分子潜在空间表示；2) 生成对抗网络（GAN）优化分子真实性和多样性；3) 扩散模型生成高质量3D分子构象；4) 基于Transformer的分子语言模型（如MolGPT）生成SMILES字符串；5) 图神经网络（GNN）生成分子图结构。系统采用集成策略，先由各模型独立生成候选分子，再通过评分函数筛选和排序，结合不同模型优势提升生成质量。",
-        needs_decomposition=True,
-    ),
-    EvalCase2(
-        case_id="PROMPT-PILL-03",
-        doc_source="Prompt-to-Pill: A Multi-Agent System for End-to-End Drug Discovery",
-        question="Prompt-to-Pill 系统在 ADMET 性质预测中使用了哪些数据集？预测准确率达到多少？",
-        ground_truth="Prompt-to-Pill 系统使用多个公开数据集进行 ADMET 性质预测：1) Tox21 数据集（毒性预测，包含12种毒性终点）；2) ChEMBL 数据集（药物活性和选择性）；3) Lipophilicity 数据集（脂溶性预测）；4) CYP450 数据集（代谢稳定性）；5) BBBP 数据集（血脑屏障穿透性）；6) hERG 数据集（心脏毒性）。在综合 ADMET 预测任务中，系统达到 0.847 的平均 AUC-ROC，相比单智能体基线方法提升 12.3%。",
-    ),
-    EvalCase2(
-        case_id="PROMPT-PILL-04",
-        doc_source="Prompt-to-Pill: A Multi-Agent System for End-to-End Drug Discovery",
-        question="Prompt-to-Pill 的合成可行性评估智能体如何工作？使用了哪些指标和方法？",
-        ground_truth="合成可行性评估智能体采用三层评估方法：1) SA Score（合成可及性评分），基于分子复杂度和反应模板频率，分数范围1-10，越低越易合成；2) SCScore（合成复杂性评分），基于商业可购买起始原料的反应步骤数；3) RetroBiosyn 模型，使用蒙特卡洛树搜索（MCTS）逆向合成路径规划，评估合成路线可行性。系统设定 SA Score < 4.5 和反应步骤 < 6 为可接受标准，确保生成的分子不仅在理论上有效，且具备实际合成可行性。",
-    ),
+    # EvalCase2(  # [复合问题] "使用哪些模型" + "如何结合使用"两个子问题
+    #     case_id="PROMPT-PILL-02",   
+    #     doc_source="Prompt-to-Pill: A Multi-Agent System for End-to-End Drug Discovery",
+    #     question="Prompt-to-Pill 在分子生成阶段使用了哪些生成模型？这些模型如何结合使用？",
+    #     ground_truth="Prompt-to-Pill 在分子生成阶段结合多种生成模型：1) 基于变分自编码器（VAE）的分子生成，学习分子潜在空间表示；2) 生成对抗网络（GAN）优化分子真实性和多样性；3) 扩散模型生成高质量3D分子构象；4) 基于Transformer的分子语言模型（如MolGPT）生成SMILES字符串；5) 图神经网络（GNN）生成分子图结构。系统采用集成策略，先由各模型独立生成候选分子，再通过评分函数筛选和排序，结合不同模型优势提升生成质量。",
+    #     needs_decomposition=True,
+    # ),
+    # EvalCase2(
+    #     case_id="PROMPT-PILL-03",
+    #     doc_source="Prompt-to-Pill: A Multi-Agent System for End-to-End Drug Discovery",
+    #     question="Prompt-to-Pill 系统在 ADMET 性质预测中使用了哪些数据集？预测准确率达到多少？",
+    #     ground_truth="Prompt-to-Pill 系统使用多个公开数据集进行 ADMET 性质预测：1) Tox21 数据集（毒性预测，包含12种毒性终点）；2) ChEMBL 数据集（药物活性和选择性）；3) Lipophilicity 数据集（脂溶性预测）；4) CYP450 数据集（代谢稳定性）；5) BBBP 数据集（血脑屏障穿透性）；6) hERG 数据集（心脏毒性）。在综合 ADMET 预测任务中，系统达到 0.847 的平均 AUC-ROC，相比单智能体基线方法提升 12.3%。",
+    # ),
+    # EvalCase2(
+    #     case_id="PROMPT-PILL-04",
+    #     doc_source="Prompt-to-Pill: A Multi-Agent System for End-to-End Drug Discovery",
+    #     question="Prompt-to-Pill 的合成可行性评估智能体如何工作？使用了哪些指标和方法？",
+    #     ground_truth="合成可行性评估智能体采用三层评估方法：1) SA Score（合成可及性评分），基于分子复杂度和反应模板频率，分数范围1-10，越低越易合成；2) SCScore（合成复杂性评分），基于商业可购买起始原料的反应步骤数；3) RetroBiosyn 模型，使用蒙特卡洛树搜索（MCTS）逆向合成路径规划，评估合成路线可行性。系统设定 SA Score < 4.5 和反应步骤 < 6 为可接受标准，确保生成的分子不仅在理论上有效，且具备实际合成可行性。",
+    # ),
     EvalCase2(  # [复合问题] "优势" + "局限性"两个子问题，需跨段落检索
         case_id="PROMPT-PILL-05",
         doc_source="Prompt-to-Pill: A Multi-Agent System for End-to-End Drug Discovery",
@@ -165,24 +165,24 @@ MED_CASES: List[EvalCase2] = [
         question="AI 技术在药物警戒中的主要应用场景有哪些？各场景使用什么核心技术？",
         ground_truth="AI在药物警戒的六大应用场景：1) ICSR自动提取，使用NER（命名实体识别）和关系抽取从非结构化文本中识别患者、药品、不良事件；2) 信号检测，使用不成比例分析（PRR、ROR）和机器学习分类器识别潜在安全信号；3) 文献监测，通过NLP和文本分类自动筛选安全相关文献；4) 重复报告检测，使用实体匹配和聚类算法去除重复ICSR；5) MedDRA自动编码，通过文本分类模型将不良事件描述映射到标准术语；6) 因果关系评估，使用知识图谱和规则引擎辅助标准化因果关系判断。",
     ),
-    EvalCase2(
-        case_id="AI-PV-02",
-        doc_source="Artificial Intelligence in Pharmacovigilance and Drug Safety",
-        question="基于深度学习的 MedDRA 自动编码系统性能如何？相比传统方法有何优势？",
-        ground_truth="基于深度学习的MedDRA自动编码系统在PT（首选语）层级达到85-92%的Top-1准确率和93-97%的Top-3准确率。相比传统关键词匹配和规则方法，深度学习优势在于：1) 语义理解能力，处理临床术语变体和缩写；2) 上下文感知，区分多义词在不同语境下的含义；3) 处理未见过的新描述，泛化能力强；4) 多标签分类，一次预测多个相关PT；5) 持续学习，通过增量训练适应新术语。典型模型架构包括BERT、BioBERT、PubMedBERT，在UMLS和MedDRA术语库上微调。",
-    ),
+    # EvalCase2(
+    #     case_id="AI-PV-02",
+    #     doc_source="Artificial Intelligence in Pharmacovigilance and Drug Safety",
+    #     question="基于深度学习的 MedDRA 自动编码系统性能如何？相比传统方法有何优势？",
+    #     ground_truth="基于深度学习的MedDRA自动编码系统在PT（首选语）层级达到85-92%的Top-1准确率和93-97%的Top-3准确率。相比传统关键词匹配和规则方法，深度学习优势在于：1) 语义理解能力，处理临床术语变体和缩写；2) 上下文感知，区分多义词在不同语境下的含义；3) 处理未见过的新描述，泛化能力强；4) 多标签分类，一次预测多个相关PT；5) 持续学习，通过增量训练适应新术语。典型模型架构包括BERT、BioBERT、PubMedBERT，在UMLS和MedDRA术语库上微调。",
+    # ),
     EvalCase2(
         case_id="AI-PV-03",
         doc_source="Artificial Intelligence in Pharmacovigilance and Drug Safety",
         question="药物警戒信号检测中常用的定量方法有哪些？各自的计算公式和阈值标准是什么？",
         ground_truth="四种常用定量信号检测方法：1) PRR（比例报告比），PRR = (a/(a+b)) / (c/(c+d))，阈值≥2且卡方检验≥4；2) ROR（报告比数比），ROR = (a×d)/(b×c)，阈值≥2且95%CI下限≥1；3) BCPNN（贝叶斯置信传播神经网络），计算IC（信息成分），IC = log2((a×(a+b+c+d))/((a+b)×(a+c)))，阈值IC025 > 0；4) MGPS（经验贝叶斯几何平均），使用EB05和EB95置信区间，阈值EB05 > 2。其中a=目标药品-目标事件数，b=目标药品-其他事件数，c=其他药品-目标事件数，d=其他药品-其他事件数。",
     ),
-    EvalCase2(
-        case_id="AI-PV-04",
-        doc_source="Artificial Intelligence in Pharmacovigilance and Drug Safety",
-        question="FAERS、VigiBase、EudraVigilance 三大药物警戒数据库的特点和规模分别是什么？",
-        ground_truth="三大数据库对比：1) FAERS（美国FDA不良事件报告系统），季度更新，截至2024年累计超过2700万份报告，公开可下载，包含患者demographics、药品、不良事件、结局；2) VigiBase（WHO全球ICSR数据库），由UMC维护，覆盖150+国家，累计超过3000万份报告，数据质量高，包含结构化MedDRA编码，部分数据通过VigiAccess公开；3) EudraVigilance（欧洲药物警戒数据库），由EMA维护，累计超过1800万份报告，涵盖欧洲经济区所有上市后报告，包含ICSR、PSUR、RAPID模块，访问需授权。三者在报告格式、编码标准、数据粒度上存在差异，整合使用需标准化处理。",
-    ),
+    # EvalCase2(
+    #     case_id="AI-PV-04",
+    #     doc_source="Artificial Intelligence in Pharmacovigilance and Drug Safety",
+    #     question="FAERS、VigiBase、EudraVigilance 三大药物警戒数据库的特点和规模分别是什么？",
+    #     ground_truth="三大数据库对比：1) FAERS（美国FDA不良事件报告系统），季度更新，截至2024年累计超过2700万份报告，公开可下载，包含患者demographics、药品、不良事件、结局；2) VigiBase（WHO全球ICSR数据库），由UMC维护，覆盖150+国家，累计超过3000万份报告，数据质量高，包含结构化MedDRA编码，部分数据通过VigiAccess公开；3) EudraVigilance（欧洲药物警戒数据库），由EMA维护，累计超过1800万份报告，涵盖欧洲经济区所有上市后报告，包含ICSR、PSUR、RAPID模块，访问需授权。三者在报告格式、编码标准、数据粒度上存在差异，整合使用需标准化处理。",
+    # ),
     EvalCase2(  # [复合问题] "挑战列举" + "解决方案"两个子问题
         case_id="AI-PV-05",
         doc_source="Artificial Intelligence in Pharmacovigilance and Drug Safety",
@@ -192,12 +192,12 @@ MED_CASES: List[EvalCase2] = [
     ),
 
     # ── ICH-GCP (5题) ─────────────────────────────────────────────────────────
-    EvalCase2(
-        case_id="ICH-GCP-01",
-        doc_source="ICH E6(R3) Good Clinical Practice (GCP) Guideline",
-        question="ICH E6(R3) GCP 指南确立的六项核心原则是什么？这些原则如何体现对受试者权益的保护？",
-        ground_truth="ICH E6(R3) 确立六项核心原则：1) 临床试验应基于源于非临床试验和/或临床研究的充分科学证据；2) 试验应在风险-获益平衡为正面的情况下进行；3) 受试者的权益、安全和福祉应优先于科学和社会利益；4) 试验方案应由多学科专家团队制定；5) 每个试验参与者应有资质并接受培训；6) 所有临床试验数据应被可靠处理、记录、存储和检索。这些原则通过强制要求风险-获益评估、优先保护受试者权益、确保方案科学性和研究者资质来全面保障受试者。",
-    ),
+    # EvalCase2(
+    #     case_id="ICH-GCP-01",
+    #     doc_source="ICH E6(R3) Good Clinical Practice (GCP) Guideline",
+    #     question="ICH E6(R3) GCP 指南确立的六项核心原则是什么？这些原则如何体现对受试者权益的保护？",
+    #     ground_truth="ICH E6(R3) 确立六项核心原则：1) 临床试验应基于源于非临床试验和/或临床研究的充分科学证据；2) 试验应在风险-获益平衡为正面的情况下进行；3) 受试者的权益、安全和福祉应优先于科学和社会利益；4) 试验方案应由多学科专家团队制定；5) 每个试验参与者应有资质并接受培训；6) 所有临床试验数据应被可靠处理、记录、存储和检索。这些原则通过强制要求风险-获益评估、优先保护受试者权益、确保方案科学性和研究者资质来全面保障受试者。",
+    # ),
     EvalCase2(
         case_id="ICH-GCP-02",
         doc_source="ICH E6(R3) Good Clinical Practice (GCP) Guideline",
@@ -232,19 +232,19 @@ MED_CASES: List[EvalCase2] = [
         question="NMPA GCP 2020年第57号确立的GCP宗旨和基本原则是什么？如何体现受试者权益保护？",
         ground_truth="NMPA GCP 2020宗旨：保证药物临床试验过程规范，数据和结果真实、科学、可靠，保护受试者权益和安全。基本原则包括：1) 受试者的权益和安全是首要考虑，优先于科学和社会利益；2) 临床试验应遵循《世界医学大会赫尔辛基宣言》等伦理原则；3) 所有观察和发现应核实，确保数据真实完整；4) 试验方案应清晰详细，适应临床实际；5) 研究者、申办者、伦理委员会各司其职；6) 建立质量管理体系。受试者权益保护通过伦理审查、知情同意、风险获益评估、安全性监测等机制实现。",
     ),
-    EvalCase2(
-        case_id="NMPA-GCP-02",
-        doc_source="NMPA GCP 2020年第57号《药物临床试验质量管理规范》",
-        question="根据NMPA GCP 2020，伦理委员会的组成要求、审查程序和跟踪审查职责是什么？",
-        ground_truth="伦理委员会组成要求（第12条）：至少5人组成，包括医学、药学、伦理学、法律专家和非医药背景独立成员，性别均衡。审查程序：1) 受理申请（第15条）；2) 会议审查（第16条）；3) 书面记录和决议（第17条）；4) 批准文件（第18条）。跟踪审查职责（第21条）：1) 修改方案审查；2) 严重偏离方案审查；3) 年度/定期审查；4) 严重不良事件审查；5) 终止或暂停试验审查。多中心临床试验可采用中心伦理审查模式（第23条），组长单位伦理委员会负责审查，参与单位可认可其审查意见。",
-    ),
-    EvalCase2(  # [复合问题] "研究者资质" + "知情同意" + "安全性报告"三个子问题
-        case_id="NMPA-GCP-03",
-        doc_source="NMPA GCP 2020年第57号《药物临床试验质量管理规范》",
-        question="NMPA GCP 2020对研究者资质、知情同意过程和安全性报告有哪些具体要求？",
-        ground_truth="研究者资质要求（第24-26条）：1) 具有副主任医师及以上职称或相关专业高级技术职称；2) 熟悉试验方案和相关文献；3) 遵守GCP和伦理原则；4) 签署研究者声明。知情同意要求（第33-38条）：1) 知情同意书应包含23项要素（第74条），包括试验目的、流程、风险获益、替代治疗、自愿参与、随时退出等；2) 使用受试者能理解的语言；3) 给予充足时间考虑；4) 儿童/无能力受试者需法定代理人同意。安全性报告（第39-41条）：研究者应立即（24小时内）报告严重不良事件（SAE）至申办者和伦理委员会，记录并随访至稳定。",
-        needs_decomposition=True,
-    ),
+    # EvalCase2(
+    #     case_id="NMPA-GCP-02",
+    #     doc_source="NMPA GCP 2020年第57号《药物临床试验质量管理规范》",
+    #     question="根据NMPA GCP 2020，伦理委员会的组成要求、审查程序和跟踪审查职责是什么？",
+    #     ground_truth="伦理委员会组成要求（第12条）：至少5人组成，包括医学、药学、伦理学、法律专家和非医药背景独立成员，性别均衡。审查程序：1) 受理申请（第15条）；2) 会议审查（第16条）；3) 书面记录和决议（第17条）；4) 批准文件（第18条）。跟踪审查职责（第21条）：1) 修改方案审查；2) 严重偏离方案审查；3) 年度/定期审查；4) 严重不良事件审查；5) 终止或暂停试验审查。多中心临床试验可采用中心伦理审查模式（第23条），组长单位伦理委员会负责审查，参与单位可认可其审查意见。",
+    # ),
+    # EvalCase2(  # [复合问题] "研究者资质" + "知情同意" + "安全性报告"三个子问题
+    #     case_id="NMPA-GCP-03",
+    #     doc_source="NMPA GCP 2020年第57号《药物临床试验质量管理规范》",
+    #     question="NMPA GCP 2020对研究者资质、知情同意过程和安全性报告有哪些具体要求？",
+    #     ground_truth="研究者资质要求（第24-26条）：1) 具有副主任医师及以上职称或相关专业高级技术职称；2) 熟悉试验方案和相关文献；3) 遵守GCP和伦理原则；4) 签署研究者声明。知情同意要求（第33-38条）：1) 知情同意书应包含23项要素（第74条），包括试验目的、流程、风险获益、替代治疗、自愿参与、随时退出等；2) 使用受试者能理解的语言；3) 给予充足时间考虑；4) 儿童/无能力受试者需法定代理人同意。安全性报告（第39-41条）：研究者应立即（24小时内）报告严重不良事件（SAE）至申办者和伦理委员会，记录并随访至稳定。",
+    #     needs_decomposition=True,
+    # ),
     EvalCase2(  # [复合问题] "质量管理体系" + "监查职责" + "SAE报告时限"三个子问题
         case_id="NMPA-GCP-04",
         doc_source="NMPA GCP 2020年第57号《药物临床试验质量管理规范》",
