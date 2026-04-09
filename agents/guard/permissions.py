@@ -4,7 +4,10 @@
 字段说明：
   dept_id     : 用户所属部门，用于 Milvus Layer 1 预过滤（决定检索范围）
   access_tags : 用户可访问的文档标签列表，用于 Python Layer 2 细粒度权限过滤
-  ner_level   : NER 脱敏等级（"none" / "partial" / "full"），预留字段，当前均为 none
+  ner_level   : NER 脱敏等级（"none" / "partial" / "full"）
+               none    - 不脱敏（默认）
+               partial - 仅脱敏手机号/身份证/银行卡
+               full    - 所有实体均脱敏（人名/地址/组织名 + 结构化字段）
   name        : 用户显示名（可选）
   dept_name   : 部门显示名（可选）
 
@@ -37,7 +40,7 @@ USER_PERMISSIONS: Dict[str, dict] = {
     "max": {
         "dept_id": "finance",
         "access_tags": ["finance"],
-        "ner_level": "none",
+        "ner_level": "full",
         "name": "马鑫",
         "dept_name": "财务部",
     },

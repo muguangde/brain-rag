@@ -25,5 +25,8 @@ redis>=5.0.0
 rank-bm25>=0.2.2
 jieba>=0.42.1
 
+# NER 脱敏（Zero-Shot，基于 transformers）
+gliner>=0.2.0
+
 # 开发/测试
 pytest>=7.0.0

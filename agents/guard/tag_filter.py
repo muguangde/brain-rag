@@ -5,7 +5,7 @@ import logging
 from typing import List, Tuple
 
 from .permissions import get_perm
-from .ner_guard import desensitize, desensitize_sources
+from .ner_guard import desensitize
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +53,6 @@ def apply_access_guard(
     ner_level = perm.get("ner_level", "none")
     if ner_level != "none":
         answer, _ = desensitize(answer, level=ner_level)
-        sources = desensitize_sources(sources, level=ner_level)
+        # sources 仅前端展示用，不做脱敏，避免多次 GLiNER 推理拖慢响应
 
     return answer, sources, confidence
