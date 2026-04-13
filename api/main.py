@@ -38,6 +38,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.routes import admin, etl, feedback, query
+from causal.api import router as causal_router
 
 app = FastAPI(title="企业级类脑 RAG API", version="0.1.0")
 
@@ -53,6 +54,7 @@ app.include_router(query.router, prefix="/api", tags=["query"])
 app.include_router(feedback.router, prefix="/api", tags=["feedback"])
 app.include_router(admin.router, prefix="/api/admin", tags=["admin"])
 app.include_router(etl.router, prefix="/api/etl", tags=["etl"])
+app.include_router(causal_router)
 
 
 @app.get("/health")
